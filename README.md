@@ -129,7 +129,11 @@ the stage the tab shown, its toolbar (back, forward, reload, the address) above 
   the dock draws could show above it.
 - A tab's address is `#~<its id>`, a pinned tab's `#~<its URL, escaped>`.
 
-Tabs a worker's showing holds (the tower's `tower/link` view) are drawn there, never on the rail.
+Tabs a worker's showing holds (the tower's `tower/link` view) are drawn there, never on the rail. A renderer framed in
+the dock uses the app's browser as it does opened alone (the tower from 383d7a56 answers every frame of the window at
+its origin): the tower page's web strip lists the same tabs and opens one when clicked. A tab the app asks to show
+(`show`) opens in the dock, never in the framed page too, and the renderer left open behind a dock tab is out of
+layout, so its own box takes its tab off rather than laying it over the dock's.
 
 ## Settings
 
@@ -165,10 +169,6 @@ Tabs a worker's showing holds (the tower's `tower/link` view) are drawn there, n
   afresh next time. With another default, that frame holds the default renderer: open the renderer again from the
   rail after hiding it, or reload.
 
-- In Tower.app, a renderer framed in the dock can't use the app's browser: the app answers `towerBrowser` only from
-  its window's main frame, which is the dock. The tower page's own web strip, and a worker's `tower/link` tab, don't
-  work there; open a tab from the dock's **+** instead. The fix is the dock relaying those requests, offset by its
-  frame's place, as it relays for shelf pages; it isn't done yet.
 - A tab's icon is its site's `/favicon.ico`, asked for by the dock's page, not the tab: a site that serves its icon
   only from a `<link rel="icon">` elsewhere, or only to a logged-in session, shows initials. The app doesn't list a
   page's own icon yet; when it does (`icon` on a tab), the dock draws that instead.
