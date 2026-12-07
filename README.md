@@ -1,6 +1,7 @@
 # Dock
 
-One rail of every renderer the tower serves, beside a stage that holds them, with shelf pages pinned below.
+One rail of every renderer the tower serves, beside a stage that holds them, with shelf pages pinned below and, in
+Tower.app, its browser tabs below those.
 
 It is an extension of [the tower](https://github.com/RegiByte/the-tower), version 2.13 or later. The tower's
 [guide to extending it](https://github.com/RegiByte/the-tower/blob/main/docs/extending.md) explains the terms below.
@@ -54,7 +55,8 @@ edged by a hairline; the stage is flush, so each renderer draws its own window i
 
 - Click a mark, or press ⌃1…⌃9, to show a renderer. Hovering or focusing a mark shows its name and chord at once.
   A pill on the window's edge marks the one shown.
-- The **+** at the foot of the rail pins a shelf page (see [Pins](#pins)).
+- The **+** at the foot of the rail pins a shelf page (see [Pins](#pins)). In Tower.app it also opens a new browser
+  tab, and pins or unpins one (see [Browser tabs](#browser-tabs)).
 - The puzzle piece at the foot of the rail lists every extension with its state and problems, as the tower page's
   sidebar does (`/lib/extensions-panel.js`), and carries a dot while one isn't running. A row, or "Open the full
   panel", shows the Extensions view in the renderer that hosts views.
@@ -96,6 +98,38 @@ again in place, and a word over the stage says so. A `url`, a `link` or a `rende
 A routine that keeps a page fresh is a policy whose prompt rewrites one file in place (a repo's `html` entry, or a
 kept item edited in place): a new file on each run would be a new entry, and no pin follows it.
 
+## Browser tabs
+
+In Tower.app, its browser tabs are on the rail below the pins, past another divider, as squares drawn in outline: the
+pinned ones first, in the settings' order, then every other tab open, in the order they were opened. The tabs are the
+app's, each a web view on a persistent profile, so a login lasts across launches; the dock draws their marks, and in
+the stage the tab shown, its toolbar (back, forward, reload, the address) above a box the app lays the page over
+(`/lib/browser-tab.js`). In a browser tab, with no app to hold them, none of this shows.
+
+| Light | Dark |
+| --- | --- |
+| ![The rail's tabs and the + menu](shots/tabs-light.png) | ![The rail's tabs and the + menu](shots/tabs-dark.png) |
+
+- **New browser tab**, at the top of the **+** menu, opens an empty tab and shows it, its address field waiting.
+  ⌘T and ⌘2 in the app do too, and a tab the tower asks the app to show comes into view the same way.
+- Click a tab's mark, or press its ⌃ chord, to show it. The renderer shown before stays open behind it, so going back
+  finds it as you left it: a tab holds none of the connections the frames compete for.
+- A mark's initials come from the site (`news.ycombinator.com` → Yc) and its colour from the host; its tooltip says
+  the tab's address. A dot beside it means its tab is open, and its outline pulses while the page loads.
+- Close a tab with the × at the end of its toolbar, or a middle click on its mark. The stage goes back to the renderer
+  left open behind it.
+- **Pin** a tab with the pin in its toolbar, or by ticking it under "Browser tabs" in the **+** menu: its address and
+  title are written to `tabs` in the settings below through the config verbs, as `pins` are. A pinned tab is held by
+  its URL (the app's `claim`, keyed `dock:<url>`), so the tab you pinned is closed and the pinned mark opens the same
+  URL in a tab of its own, loaded again. It stays on the rail when its tab is closed, and after a restart, and opens
+  its URL afresh when next shown. Unpinning leaves its tab open, a tab like any other.
+- The **+** menu, and any other popover of the dock's, draws over a tab: while one is open across the tab's box, the
+  box shows a picture of the page and the app hides the page, since the app lays the page over the dock's and nothing
+  the dock draws could show above it.
+- A tab's address is `#~<its id>`, a pinned tab's `#~<its URL, escaped>`.
+
+Tabs a worker's showing holds (the tower's `tower/link` view) are drawn there, never on the rail.
+
 ## Settings
 
 `extensions.dock.settings` in the config, checked by `tower config check`:
@@ -106,6 +140,7 @@ kept item edited in place): a new file on each run would be a new entry, and no 
 | `order` | Renderers drawn first, in this order; the rest follow in the tower's order. |
 | `hidden` | Renderers left off the rail. |
 | `pins` | Shelf entries pinned below the renderers, in this order: `floor` (its id) and `label`, with `initials` and `color` over the ones drawn from the label. The **+** writes it. |
+| `tabs` | Tower.app's browser tabs pinned below the pins, in this order: `url` (http or https) and `label`, its name on the rail, with `initials` and `color` over the ones drawn from the label. The **+** and a tab's pin write it. |
 | `marks` | By renderer name: `initials` (one to three characters) and `color` (any CSS colour), over the ones drawn from its name; `label`, the name its tooltip shows, over the title of the extension it came from (the core's three are Tower page, The Week and Tower 3D). |
 
 ```json
@@ -113,6 +148,7 @@ kept item edited in place): a new file on each run would be a new entry, and no 
   "order": ["page", "tower3d"],
   "hidden": ["week"],
   "pins": [{ "floor": "tower", "label": "Standup" }, { "floor": "lab", "label": "Radar", "initials": "R" }],
+  "tabs": [{ "url": "https://github.com/notifications", "label": "GitHub", "initials": "GH" }],
   "marks": { "tower3d": { "initials": "3D", "color": "#7fb3c9" } }
 } } } }
 ```
@@ -128,7 +164,17 @@ kept item edited in place): a new file on each run would be a new entry, and no 
   afresh next time. With another default, that frame holds the default renderer: open the renderer again from the
   rail after hiding it, or reload.
 
+- In Tower.app, a renderer framed in the dock can't use the app's browser: the app answers `towerBrowser` only from
+  its window's main frame, which is the dock. The tower page's own web strip, and a worker's `tower/link` tab, don't
+  work there; open a tab from the dock's **+** instead. The fix is the dock relaying those requests, offset by its
+  frame's place, as it relays for shelf pages; it isn't done yet.
+- The rail's tooltip is drawn by the dock, so where it reaches over a tab's page the page hides it. A tooltip is
+  short-lived and drawn beside the rail, where the toolbar mostly is; the dock doesn't take a picture of the page for
+  each one.
+
 ## Pictures
 
 From the tower's checkout, `npm run tool:extension-shots -- /abs/path/to/tower-extension-dock` retakes them from
-[`shots.json`](shots.json).
+[`shots.json`](shots.json). The browser tabs' pair needs Tower.app's bridge, which that tool can't stand in for: they
+were taken in headless Chrome with a stand-in for `window.webkit.messageHandlers.towerBrowser` installed before the
+page's scripts, at 2× and cropped to the rail and the **+** menu.

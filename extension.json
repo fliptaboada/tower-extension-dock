@@ -2,7 +2,7 @@
   "id": "dock",
   "version": "0.1",
   "title": "Dock",
-  "description": "One rail of every renderer beside a stage that holds them, with shelf pages pinned below: click a mark or press ⌃1…⌃9 to show one.",
+  "description": "One rail of every renderer beside a stage that holds them, with shelf pages pinned below and, in Tower.app, its browser tabs: click a mark or press ⌃1…⌃9 to show one.",
   "requires": { "tower": "2.13" },
   "renderers": { "dock": { "root": "out" } },
   "settings": {
@@ -35,6 +35,22 @@
           "required": ["floor", "label"],
           "properties": {
             "floor": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1 },
+            "initials": { "type": "string", "minLength": 1, "maxLength": 3 },
+            "color": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "tabs": {
+        "type": "array",
+        "default": [],
+        "description": "Tower.app's browser tabs pinned to the rail below the pins, by URL: each opens its own tab on `url`, found again by that URL while it stays open, and comes back after a restart. `label` is its name on the rail; `initials` and `color` over the ones drawn from it.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "label"],
+          "properties": {
+            "url": { "type": "string", "pattern": "^https?://" },
             "label": { "type": "string", "minLength": 1 },
             "initials": { "type": "string", "minLength": 1, "maxLength": 3 },
             "color": { "type": "string", "minLength": 1 }
