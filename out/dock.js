@@ -7,8 +7,11 @@
 // link opens a tab. Each pinned file is followed (`tower.versions`), and a pin whose file changed since the viewer last
 // opened it carries a dot; the one shown is loaded again in place.
 //
+// Below the pins, in Tower.app only, its browser tabs (`/lib/browser-tab.js`): the tabs the dock pinned, by URL and
+// label, then every other tab open. The stage shows one in a box the app lays the tab's page over.
+//
 // The address is the dock's: `#<renderer>`, or `#<renderer>/<that renderer's own hash>` once the dock moved it there;
-// a pin's is `#@<floor>:<label>`.
+// a pin's is `#@<floor>:<label>`; a tab's `#~<its id>`, a pinned tab's `#~<its URL, escaped>`.
 //
 // Pure functions first, over plain data; the frames, the rail and the listeners after them.
 import { hashOf } from '/lib/layout.js'
@@ -20,7 +23,13 @@ import { panelsCss } from '/lib/view.js'
 /** @typedef {{ name: string, available: boolean, root: string, entry: string, from?: string, kit?: string[] }} Renderer */
 /** @typedef {Parameters<typeof hashOf>[0]} Location */
 /** @typedef {{ floor: string, label: string, initials?: string, color?: string }} PinSetting */
-/** @typedef {{ home?: string, order: string[], hidden: string[], pins: PinSetting[], marks: Record<string, { initials?: string, color?: string, label?: string }> }} Settings */
+/** @typedef {{ url: string, label: string, initials?: string, color?: string }} TabSetting */
+/** @typedef {{ home?: string, order: string[], hidden: string[], pins: PinSetting[], tabs: TabSetting[], marks: Record<string, { initials?: string, color?: string, label?: string }> }} Settings */
+/** A browser tab as Tower.app lists it (`/lib/browser-tab.js`); `icon`, its page's icon, where the app gives one. @typedef {{ id: string, url: string, title: string, loading: boolean, claim?: string, icon?: string }} WebTab */
+/**
+ * A browser tab's mark: the tab it shows, if open; a pinned one's key (`claim`) and URL, by which it is opened afresh.
+ * @typedef {{ id?: string, claim?: string, url: string, tab?: WebTab }} WebTarget
+ */
 /** @typedef {import('/lib/board.js').Floor} Floor */
 /** @typedef {import('/lib/board.js').ShelfEntry} ShelfEntry */
 /**
@@ -28,7 +37,7 @@ import { panelsCss } from '/lib/view.js'
  * and where it comes from.
  * @typedef {{ floor: string, floorName: string, n: number, kind: ReturnType<typeof shelfKind>, source: string, entry: ShelfEntry }} PinTarget
  */
-/** @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget }} Mark */
+/** @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget, web?: WebTarget, icon?: string }} Mark */
 
 /** The extension's id: its settings' key in the config. */
 const ID = 'dock'
@@ -49,7 +58,7 @@ export const labelOf = (r, settings, titles) => {
   return CORE_LABELS[r.name] ?? r.name
 }
 
-const DEFAULTS = /** @type {Settings} */ ({ order: [], hidden: [], pins: [], marks: {} })
+const DEFAULTS = /** @type {Settings} */ ({ order: [], hidden: [], pins: [], tabs: [], marks: {} })
 
 /** FNV-1a over the name: the same name gets the same colour on every load and in every window. @param {string} text */
 const hashText = (text) => {
@@ -106,6 +115,68 @@ export const pinMarksOf = (pins, floors) =>
     return { ...base, available: true, why: '', pin: { floor: floor.id, floorName: floor.name, n, kind: shelfKind(entry), source: shelfSource(entry), entry } }
   })
 
+/** The key a pinned tab is claimed by, so the app finds the same tab again for it. @param {string} url */
+export const tabKey = (url) => `dock:${url}`
+
+/** What a tab is called: its title, else its host, else new (as `/lib/browser-tab.js`'s `tabName`). @param {WebTab} tab */
+export const tabLabel = (tab) => tab.title || hostOf(tab.url) || 'New tab'
+
+/** A URL's host, less a leading `www.`, or nothing for none. @param {string} url */
+export const hostOf = (url) => {
+  try {
+    return new URL(url).host.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * A tab's icon: the one the app gives, else its site's `/favicon.ico`, which most sites serve; none for a page that
+ * isn't http(s). The mark shows its initials when the icon doesn't load.
+ * @param {string} url @param {WebTab} [tab]
+ */
+export const iconOf = (url, tab) => {
+  if (tab?.icon) return tab.icon
+  try {
+    const u = new URL(url)
+    return /^https?:$/.test(u.protocol) ? `${u.origin}/favicon.ico` : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A host's own name, less its subdomain and its suffix: `news.ycombinator.com` → `ycombinator`. @param {string} host */
+export const siteName = (host) => {
+  const parts = host.split('.')
+  return parts.length > 1 && !/^\d+$/.test(parts.at(-1) ?? '') ? parts[parts.length - 2] : parts[0]
+}
+
+/**
+ * The browser tabs' marks: the pinned, in the settings' order, each with its tab while one is open for it; then every
+ * other tab open, in the order the app opened them. A tab claimed for anything but a pin of the dock's (a worker's
+ * showing) is drawn there, never here; one claimed for a pin since unpinned is a tab like any other.
+ * @param {TabSetting[]} pinned @param {WebTab[]} tabs @returns {Mark[]}
+ */
+export const tabMarksOf = (pinned, tabs) => {
+  const keys = new Set(pinned.map((p) => tabKey(p.url)))
+  return [
+    ...pinned.map((p) => ({
+      name: `~${encodeURIComponent(p.url)}`, label: p.label, initials: p.initials ?? initialsOf(p.label), color: p.color ?? colorOf(hostOf(p.url) || p.url),
+      available: true, why: '', web: { claim: tabKey(p.url), url: p.url, tab: tabs.find((t) => t.claim === tabKey(p.url)) },
+      icon: iconOf(p.url, tabs.find((t) => t.claim === tabKey(p.url))),
+    })),
+    ...tabs
+      .filter((t) => !t.claim || (t.claim.startsWith('dock:') && !keys.has(t.claim)))
+      .map((t) => {
+        const site = hostOf(t.url)
+        return {
+          name: `~${t.id}`, label: tabLabel(t), initials: site ? initialsOf(siteName(site)) : '··', color: site ? colorOf(site) : 'var(--deco)',
+          available: true, why: '', web: { id: t.id, url: t.url, tab: t }, icon: iconOf(t.url, t),
+        }
+      }),
+  ]
+}
+
 /** What a pin's frame and watch stand on: a change to any of it opens and follows the entry afresh. @param {PinTarget} t */
 export const pinKey = (t) => JSON.stringify([t.floor, t.n, t.kind, t.source])
 
@@ -125,14 +196,14 @@ export const agoWords = (at, now) => {
 }
 
 /**
- * The config edit that makes the dock's pins `pins`, given the config as written (`GET /config`): set while it holds
- * them, added (with the objects on the way) while it doesn't.
- * @param {any} raw @param {PinSetting[]} pins
+ * The config edit that makes the dock's setting `name` (`pins`, `tabs`) `value`, given the config as written
+ * (`GET /config`): set while it holds one, added (with the objects on the way) while it doesn't.
+ * @param {any} raw @param {'pins' | 'tabs'} name @param {unknown[]} value
  */
-export const pinWrite = (raw, pins) => {
-  const key = ['extensions', ID, 'settings', 'pins']
-  const had = raw?.extensions?.[ID]?.settings?.pins
-  return had === undefined ? { verb: 'config/add', body: { key, value: pins } } : { verb: 'config/set', body: { key, value: pins, was: had } }
+export const settingWrite = (raw, name, value) => {
+  const key = ['extensions', ID, 'settings', name]
+  const had = raw?.extensions?.[ID]?.settings?.[name]
+  return had === undefined ? { verb: 'config/add', body: { key, value } } : { verb: 'config/set', body: { key, value, was: had } }
 }
 
 /**
@@ -184,8 +255,17 @@ let settings = DEFAULTS
 let titles = {}
 /** The floors as the latest board has them, for the pins and the picker. @type {Floor[]} */
 let floors = []
-/** The rail's marks: the renderers, then the pins. */
-const railOf = () => [...marksOf(served.renderers, self, settings, titles), ...pinMarksOf(settings.pins, floors)]
+/**
+ * Tower.app's browser, when the dock runs in it as the window's page (the app answers only its main frame), and its
+ * library, loaded only then; in a browser tab neither is there and no tab is drawn.
+ * @type {{ postMessage(message: unknown): Promise<any> } | undefined}
+ */
+const native = /** @type {any} */ (globalThis).webkit?.messageHandlers?.towerBrowser
+const browserLib = native ? await import('/lib/browser-tab.js') : undefined
+/** The browser's tabs as the app last listed them. @type {WebTab[]} */
+let webTabs = native ? await native.postMessage({ t: 'tabs' }).catch(() => []) : []
+/** The rail's marks: the renderers, then the pins, then the browser's tabs. */
+const railOf = () => [...marksOf(served.renderers, self, settings, titles), ...pinMarksOf(settings.pins, floors), ...(native ? tabMarksOf(settings.tabs, webTabs) : [])]
 let marks = railOf()
 
 /**
@@ -223,7 +303,7 @@ const openShelf = (/** @type {string} */ project, /** @type {number} */ n) => {
   shelfView(project, n)
 }
 
-/** Whether the dock frames this mark: a renderer or a pinned page, not a markdown pin or a link. */
+/** Whether the dock shows this mark in its stage: a renderer, a pinned page or a tab, not a markdown pin or a link. */
 const framedHere = (/** @type {Mark} */ m) => m.available && m.pin?.kind !== 'md' && m.pin?.kind !== 'link'
 
 /** A pinned page's moves of the tower's view, as the tower page's shelf view takes them, landing in the host. */
@@ -300,8 +380,10 @@ const reload = (m) => {
  */
 const show = (name, inner) => {
   const m = /** @type {Mark} */ (marks.find((x) => x.name === name))
+  if (m.web) return showTab(m)
   if (m.pin?.kind === 'md') return void (saw(name), shelfView(m.pin.floor, m.pin.n))
   if (m.pin?.kind === 'link') return void (saw(name), window.open(/** @type {{ link: string }} */ (m.pin.entry).link, '_blank', 'noopener'), draw())
+  unmountTab()
   if (m.pin) saw(name)
   const f = frameOf(m)
   if (m.pin) inner = undefined
@@ -317,6 +399,181 @@ const show = (name, inner) => {
   const address = `#${name}${f.inner ? `/${f.inner}` : ''}`
   if (location.hash !== address) history.replaceState(null, '', address)
   draw()
+}
+
+// ── The browser's tabs ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The stage's box for a tab: the toolbar `/lib/browser-tab.js` draws, and the box the app lays the tab's page over. */
+const webEl = document.createElement('div')
+webEl.className = 'web'
+stage.append(webEl)
+/** The tab the stage shows: its mark's name, and its toolbar and box. @type {{ name: string, handle: { visible(on: boolean): void, close(): void } } | undefined} */
+let mounted
+
+/** The id of the tab the stage shows, once the app has one for it (a pinned tab's, once claimed). */
+const mountedId = () => /** @type {HTMLElement | null} */ (webEl.querySelector('[data-browser-tab]'))?.dataset.browserTab
+
+/**
+ * Shows a browser tab in the stage: a pinned one claimed by its key, opened on its URL when no tab holds it. The frame
+ * shown before stays open behind it, since a tab holds none of the connections frames compete for, and shows again as
+ * it was.
+ * @param {Mark} m
+ */
+const showTab = (m) => {
+  const t = /** @type {WebTarget} */ (m.web)
+  if (mounted?.name !== m.name) {
+    unmountTab()
+    stage.querySelector('.empty')?.remove()
+    const lib = /** @type {NonNullable<typeof browserLib>} */ (browserLib)
+    mounted = { name: m.name, handle: lib.mountBrowserTab(webEl, /** @type {any} */ (native), t.claim ? { claim: t.claim, url: t.url } : { id: /** @type {string} */ (t.id) }) }
+    dressBar()
+  }
+  webEl.classList.add('on')
+  for (const o of open.values()) o.frame.classList.remove('on')
+  current = m.name
+  const address = `#${m.name}`
+  if (location.hash !== address) history.replaceState(null, '', address)
+  draw()
+}
+
+/** The stage's tab taken down: the tab stays open, off the page, until it is closed. */
+const unmountTab = () => {
+  if (!mounted) return
+  mounted.handle.close()
+  mounted = undefined
+  webEl.classList.remove('on')
+  webEl.replaceChildren()
+}
+
+const PIN_ICON = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 2.2 13.8 6.4 11.9 7.3 9.4 9.8 9.9 12.6 8.8 13.7 2.3 7.2 3.4 6.1 6.2 6.6 8.7 4.1z"/><path d="M5.5 10.5 2.4 13.6"/></svg>'
+const CLOSE_ICON = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>'
+
+/** The toolbar's own two buttons, after the address: pin or unpin the tab, and close it. */
+const dressBar = () => {
+  const bar = webEl.querySelector('.tower-browser-bar')
+  if (!bar) return
+  const pin = Object.assign(document.createElement('button'), { className: 'icon-btn', innerHTML: PIN_ICON })
+  pin.dataset.webPin = ''
+  const shut = Object.assign(document.createElement('button'), { className: 'icon-btn', innerHTML: CLOSE_ICON })
+  shut.dataset.webClose = ''
+  shut.setAttribute('aria-label', 'close this tab')
+  shut.dataset.tip = 'close this tab'
+  bar.append(pin, shut)
+  paintBar()
+}
+/** The pin button as the tab shown stands: pressed while it is pinned. */
+const paintBar = () => {
+  const pin = /** @type {HTMLButtonElement | null} */ (webEl.querySelector('[data-web-pin]'))
+  const m = marks.find((x) => x.name === mounted?.name)
+  if (!pin || !m) return
+  const on = Boolean(m.web?.claim)
+  // A tab with no page yet has nothing to pin.
+  pin.disabled = !on && !m.web?.url
+  pin.setAttribute('aria-pressed', String(on))
+  pin.setAttribute('aria-label', on ? 'unpin this tab' : 'pin this tab to the rail')
+  pin.dataset.tip = on ? 'unpin from the rail' : 'pin to the rail'
+}
+webEl.addEventListener('click', (e) => {
+  const target = /** @type {Element} */ (e.target)
+  const m = marks.find((x) => x.name === mounted?.name)
+  if (!m) return
+  if (target.closest('[data-web-close]')) return closeTab(m)
+  if (target.closest('[data-web-pin]')) void togglePinTab(m)
+})
+
+/** The mark shown when the stage's tab goes: the frame left open behind it, else the dock's home. */
+const showBack = () => {
+  const behind = [...open.keys()].find((n) => marks.some((m) => m.name === n && m.available))
+  const to = behind ?? homeOf(marks, settings, served.default)
+  if (to) return show(to)
+  unmountTab()
+  current = ''
+  draw()
+}
+
+/**
+ * A tab closed. The stage moves off it first, since a box holding a pinned tab claims it again. A pinned tab stays on
+ * the rail, and opens its URL afresh when next shown.
+ * @param {Mark} m
+ */
+const closeTab = (m) => {
+  const id = m.web?.tab?.id ?? (mounted?.name === m.name ? mountedId() : undefined)
+  if (current === m.name) showBack()
+  if (id) void native?.postMessage({ t: 'close', id })
+}
+
+/** A new tab, empty: the app opens it and asks the dock to show it (`show`). */
+const newTab = () => void native?.postMessage({ t: 'open' })
+
+/**
+ * Pins a tab or unpins it, writing `tabs` in the settings through the config verbs. A tab pinned is held by its URL from
+ * then on: the pinned mark claims a tab for it (the page loaded again) and the tab it was closes. An unpinned tab stays
+ * open, a tab like any other.
+ * @param {Mark} m @returns {Promise<string | undefined>} what went wrong, if anything
+ */
+const togglePinTab = async (m) => {
+  const t = /** @type {WebTarget} */ (m.web)
+  const raw = await tower.get('config')
+  const had = /** @type {TabSetting[]} */ (raw?.extensions?.[ID]?.settings?.tabs ?? [])
+  const pinning = !t.claim
+  if (pinning && !t.url) return 'a tab with no page yet has nothing to pin'
+  const tabs = pinning ? [...had.filter((p) => p.url !== t.url), { url: t.url, label: m.label }] : had.filter((p) => tabKey(p.url) !== t.claim)
+  const { verb, body } = settingWrite(raw, 'tabs', tabs)
+  try {
+    await tower.call(/** @type {'config/add' | 'config/set'} */ (verb), /** @type {any} */ (body))
+  } catch (/** @type {any} */ err) {
+    return err.message
+  }
+  // The rail as the write left it, before the board that follows says so.
+  const wasShown = current === m.name
+  settings = { ...settings, tabs }
+  if (pinning) {
+    rerail()
+    const to = `~${encodeURIComponent(t.url)}`
+    if (wasShown) show(to)
+    if (t.id) void native?.postMessage({ t: 'close', id: t.id })
+  } else rerail()
+  return undefined
+}
+
+/**
+ * The tabs hidden under a picture of themselves: those a popover of the dock's is open over. The app lays a tab's page
+ * on the dock's, which draws nothing over it; while a popover is open across the tab's box, the box shows the tab's
+ * picture and the page hides, so the popover draws over it (as the tower page's `coverCheck`).
+ * @type {Set<string>}
+ */
+const covered = new Set()
+/** @param {DOMRect} a @param {DOMRect} b */
+const overlaps = (a, b) => a.width > 0 && a.height > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+const coverCheck = async () => {
+  if (!native) return
+  const overlays = [...document.querySelectorAll('.pop:not([hidden])')].map((el) => el.getBoundingClientRect())
+  /** @type {Map<string, HTMLElement>} */
+  const boxes = new Map([...webEl.querySelectorAll('[data-browser-tab]')].map((el) => [/** @type {HTMLElement} */ (el).dataset.browserTab ?? '', /** @type {HTMLElement} */ (el)]))
+  const under = [...boxes].filter(([, box]) => overlays.some((o) => overlaps(o, box.getBoundingClientRect()))).map(([id]) => id)
+  const uncover = [...covered].filter((id) => !under.includes(id))
+  if (uncover.length) {
+    uncover.forEach((id) => covered.delete(id))
+    await native.postMessage({ t: 'uncover', ids: uncover })
+    requestAnimationFrame(() => uncover.forEach((id) => boxes.get(id)?.style.removeProperty('background')))
+  }
+  const cover = under.filter((id) => !covered.has(id))
+  if (!cover.length) return
+  cover.forEach((id) => covered.add(id))
+  const pictures = /** @type {Record<string, string>} */ (await native.postMessage({ t: 'pictures', ids: cover }))
+  const still = cover.filter((id) => covered.has(id) && pictures[id])
+  still.forEach((id) => boxes.get(id)?.style.setProperty('background', `center / 100% 100% no-repeat url("${pictures[id]}")`))
+  // Hidden a frame after its picture is drawn, unless the popover has closed meanwhile.
+  requestAnimationFrame(() => native.postMessage({ t: 'cover', ids: still.filter((id) => covered.has(id)) }))
+}
+let checking = 0
+const scheduleCover = () => {
+  cancelAnimationFrame(checking)
+  checking = requestAnimationFrame(() => void coverCheck())
+}
+if (native) {
+  const pops = new MutationObserver(scheduleCover)
+  for (const pop of document.querySelectorAll('.pop')) pops.observe(pop, { attributes: true, attributeFilter: ['hidden'] })
 }
 
 /**
@@ -347,15 +604,31 @@ const drop = (name) => {
   open.delete(name)
 }
 
+/** The icons that didn't load, by URL. @type {Set<string>} */
+const iconFailed = new Set()
+
+/** A mark's group on the rail: the renderers, the pins and the tabs, each past a divider. @param {Mark} m */
+const groupOf = (m) => (m.web ? 'web' : m.name.startsWith('@') ? 'pin' : 'renderer')
+
 const draw = () => {
-  const firstPin = marks.findIndex((m) => m.name.startsWith('@'))
   marksEl.replaceChildren(
     ...marks.flatMap((m, i) => {
       const b = document.createElement('button')
       b.type = 'button'
-      b.className = ['mark', open.has(m.name) && 'alive', m.name.startsWith('@') && 'pin', m.pin?.kind === 'link' && 'link', freshOf(m.name) && 'fresh'].filter(Boolean).join(' ')
+      const alive = m.web ? Boolean(m.web.tab) : open.has(m.name)
+      b.className = ['mark', alive && 'alive', m.name.startsWith('@') && 'pin', m.web && 'web', m.web?.tab?.loading && 'loading', m.pin?.kind === 'link' && 'link', freshOf(m.name) && 'fresh'].filter(Boolean).join(' ')
       b.dataset.name = m.name
-      b.textContent = m.initials
+      if (m.icon && !iconFailed.has(m.icon)) {
+        const img = Object.assign(document.createElement('img'), { src: m.icon, alt: '', decoding: 'async', referrerPolicy: 'no-referrer' })
+        // An icon that doesn't load is not asked for again: the mark shows its initials from then on.
+        img.addEventListener('error', () => {
+          iconFailed.add(/** @type {string} */ (m.icon))
+          img.replaceWith(m.initials)
+          b.classList.remove('icon')
+        }, { once: true })
+        b.classList.add('icon')
+        b.append(img)
+      } else b.textContent = m.initials
       b.style.setProperty('--hue', m.color)
       b.style.setProperty('--on-hue', 'oklch(0.22 0.03 0)')
       // aria-disabled, not disabled: a disabled button hears no pointer, and its tooltip says why it can't open.
@@ -363,7 +636,7 @@ const draw = () => {
       b.setAttribute('aria-label', m.label)
       if (i < 9 && m.available) b.setAttribute('aria-keyshortcuts', `Control+${i + 1}`)
       if (m.name === current) b.setAttribute('aria-current', 'page')
-      if (i !== firstPin) return [b]
+      if (i === 0 || groupOf(marks[i - 1]) === groupOf(m)) return [b]
       const divider = document.createElement('div')
       divider.className = 'divider'
       divider.setAttribute('role', 'separator')
@@ -371,6 +644,7 @@ const draw = () => {
     }),
   )
   if (tipFor) tipOn(tipFor)
+  paintBar()
 }
 
 // The rail's tooltips: drawn by the dock, so they show the moment a control on the rail is hovered or focused, beside
@@ -413,7 +687,14 @@ const tipOn = (name) => {
   if (i < 0 || !b) return tipOff()
   const m = marks[i]
   tipFor = name
-  tipAt(b, m.label, { ...(m.available ? (i < 9 ? { kbd: `⌃${i + 1}` } : {}) : { why: m.why }), lines: m.pin ? pinLines(m.name, m.pin) : [] })
+  tipAt(b, m.label, { ...(m.available ? (i < 9 ? { kbd: `⌃${i + 1}` } : {}) : { why: m.why }), lines: m.pin ? pinLines(m.name, m.pin) : m.web ? tabLines(m.web) : [] })
+}
+
+/** What a tab's tooltip says under its name: where it is, and whether it is pinned. @returns {[string, string][]} */
+const tabLines = (/** @type {WebTarget} */ t) => {
+  const where = t.tab?.url || (t.claim ? t.url : 'no page yet')
+  const state = t.claim ? (t.tab ? 'pinned · middle-click closes' : 'pinned · not open') : 'middle-click closes'
+  return [[t.tab?.loading ? `loading ${where}` : where, ''], [state, '']]
 }
 
 /** What a pin's tooltip says under its name: when its file last changed, and what it is. @returns {[string, string][]} */
@@ -652,28 +933,49 @@ const toast = (/** @type {string} */ text) => {
   toastTimer = setTimeout(() => (toastEl.hidden = true), 3000)
 }
 
-// The pin picker: every floor's shelf, each entry a checkbox; ticking one pins it, writing the dock's settings through
-// the config verbs, and the board that follows draws the rail again.
+// The pin picker: in Tower.app, a new browser tab, and its tabs; then every floor's shelf. Each entry is a checkbox;
+// ticking one pins it, writing the dock's settings through the config verbs, and the board that follows draws the rail
+// again.
 const pinList = /** @type {HTMLElement} */ (document.getElementById('pin-list'))
 const pinSaid = /** @type {HTMLElement} */ (document.getElementById('pin-said'))
-const paintPins = () => {
+/** A picker row: a checkbox, its label and a chip saying what it is. */
+const entryOf = (/** @type {string} */ text, /** @type {string} */ chip, /** @type {boolean} */ checked) => {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'entry'
+  b.setAttribute('role', 'menuitemcheckbox')
+  b.setAttribute('aria-checked', String(checked))
+  const label = Object.assign(document.createElement('span'), { className: 'label', textContent: text })
+  const kind = Object.assign(document.createElement('span'), { className: 'kind', textContent: chip })
+  b.append(Object.assign(document.createElement('span'), { className: 'check' }), label, kind)
+  return b
+}
+/** The tabs' part of the picker: each pinned tab, then each other tab with a page, a checkbox for its pin. */
+const tabEntries = () => {
+  const rows = marks.filter((m) => m.web && (m.web.claim || m.web.url)).map((m) => {
+    const b = entryOf(m.label, hostOf(/** @type {WebTarget} */ (m.web).url) || 'web', Boolean(m.web?.claim))
+    b.dataset.tab = m.name
+    return b
+  })
+  return rows.length ? [Object.assign(document.createElement('p'), { className: 'floor', textContent: 'Browser tabs' }), ...rows] : []
+}
+/** What the picker last listed: a redraw that lists the same (a tab's page loading) leaves it, and the focus, alone. */
+let picked = ''
+const paintPins = (/** @type {boolean} */ fresh = true) => {
+  const listing = JSON.stringify([settings.pins, settings.tabs, marks.filter((m) => m.web).map((m) => [m.name, m.label, m.web?.url]), floors.map((f) => [f.id, f.name, f.shelf])])
+  if (!fresh && listing === picked) return
+  picked = listing
   const pinned = new Set(settings.pins.map((p) => pinName(p.floor, p.label)))
   const shelved = floors.filter((f) => f.shelf?.length)
   pinList.replaceChildren(
+    ...(native ? tabEntries() : []),
     ...(shelved.length
       ? shelved.flatMap((f) => [
           Object.assign(document.createElement('p'), { className: 'floor', textContent: f.name }),
           ...(f.shelf ?? []).map((e) => {
-            const b = document.createElement('button')
-            b.type = 'button'
-            b.className = 'entry'
-            b.setAttribute('role', 'menuitemcheckbox')
-            b.setAttribute('aria-checked', String(pinned.has(pinName(f.id, e.label))))
+            const b = entryOf(e.label, shelfKind(e), pinned.has(pinName(f.id, e.label)))
             b.dataset.floor = f.id
             b.dataset.label = e.label
-            const label = Object.assign(document.createElement('span'), { className: 'label', textContent: e.label })
-            const kind = Object.assign(document.createElement('span'), { className: 'kind', textContent: shelfKind(e) })
-            b.append(Object.assign(document.createElement('span'), { className: 'check' }), label, kind)
             return b
           }),
         ])
@@ -681,17 +983,37 @@ const paintPins = () => {
   )
   pinSaid.hidden = true
 }
-const pinTool = toolOf('pin-btn', 'pin-pop', paintPins)
+const pinTool = toolOf('pin-btn', 'pin-pop', () => paintPins())
+if (native) {
+  const acts = /** @type {HTMLElement} */ (document.getElementById('web-acts'))
+  const eyebrow = /** @type {HTMLElement} */ (pinTool.pop.querySelector('.eyebrow'))
+  const where = /** @type {HTMLElement} */ (pinTool.pop.querySelector('.where'))
+  acts.hidden = false
+  eyebrow.textContent = 'Pin a page'
+  where.innerHTML = 'Kept in <code>extensions.dock.settings</code>'
+  pinTool.btn.setAttribute('aria-label', 'Open a tab or pin a page')
+  pinTool.pop.setAttribute('aria-label', 'Open a tab or pin a page')
+}
 pinTool.pop.addEventListener('click', async (e) => {
+  if (/** @type {Element} */ (e.target).closest('[data-web-new]')) return void (popClose(false), newTab())
   const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('button.entry'))
   if (!b) return
+  if (b.dataset.tab) {
+    const m = marks.find((x) => x.name === b.dataset.tab)
+    const wrong = m && (await togglePinTab(m))
+    if (wrong) {
+      pinSaid.textContent = wrong
+      pinSaid.hidden = false
+    }
+    return
+  }
   const floor = /** @type {string} */ (b.dataset.floor)
   const label = /** @type {string} */ (b.dataset.label)
   const raw = await tower.get('config')
   /** @type {PinSetting[]} */
   const had = /** @type {PinSetting[]} */ (raw?.extensions?.[ID]?.settings?.pins ?? [])
   const pins = had.some((p) => p.floor === floor && p.label === label) ? had.filter((p) => !(p.floor === floor && p.label === label)) : [...had, { floor, label }]
-  const { verb, body } = pinWrite(raw, pins)
+  const { verb, body } = settingWrite(raw, 'pins', pins)
   try {
     await tower.call(/** @type {'config/add' | 'config/set'} */ (verb), /** @type {any} */ (body))
     b.setAttribute('aria-checked', String(pins.some((p) => p.floor === floor && p.label === label)))
@@ -715,7 +1037,15 @@ const rerail = () => {
     if (!m || (m.pin && was.get(name) !== pinKey(m.pin))) drop(name)
   }
   watchPins()
-  if (!pinTool.pop.hidden) paintPins()
+  if (!pinTool.pop.hidden) paintPins(false)
+  if (mounted) {
+    if (marks.some((m) => m.name === mounted?.name)) return draw()
+    // The tab shown left the rail: closed, or unpinned and listed by its id since. Shown by its id while it is open.
+    const id = mountedId()
+    unmountTab()
+    if (id && marks.some((m) => m.name === `~${id}`)) return show(`~${id}`)
+    return showBack()
+  }
   if (!open.has(current)) {
     const home = homeOf(marks, settings, served.default)
     return home ? show(home) : ((current = ''), draw())
@@ -726,6 +1056,12 @@ const rerail = () => {
 rail.addEventListener('click', (e) => {
   const b = /** @type {HTMLElement} */ (e.target).closest('button[data-name]')
   if (b instanceof HTMLButtonElement && !b.hasAttribute('aria-disabled')) show(/** @type {string} */ (b.dataset.name))
+})
+// A middle click closes a tab, as in a browser's tab strip.
+rail.addEventListener('auxclick', (e) => {
+  const name = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('button[data-name]'))?.dataset.name
+  const m = marks.find((x) => x.name === name)
+  if (e.button === 1 && m?.web) closeTab(m)
 })
 
 /** ⌃1…⌃9 show the rail's renderers, pressed in the dock or forwarded by the frame holding focus. */
@@ -783,6 +1119,20 @@ tower.subscribe((board) => {
   if (first) return settled()
   void tower.get('renderers').then((r) => ((served = r), rerail()))
 })
+
+// The app tells the dock of every change to its tabs; `show` brings a tab into view (a new one, ⌘T, a tab the tower
+// asked to show). `ready` takes every tab off the page, as one loaded afresh holds none in a box yet.
+if (native) {
+  addEventListener('tower-browser', (e) => {
+    const news = /** @type {CustomEvent<{ tabs: WebTab[], show?: string }>} */ (e).detail
+    webTabs = news.tabs
+    if (!heard) return
+    rerail()
+    const asked = news.show && marks.find((m) => m.web?.tab?.id === news.show)
+    if (asked) show(asked.name)
+  })
+  void native.postMessage({ t: 'ready' })
+}
 
 await firstBoard
 marks = railOf()
