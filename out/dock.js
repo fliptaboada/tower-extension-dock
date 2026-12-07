@@ -25,7 +25,7 @@ import { panelsCss } from '/lib/view.js'
 /** @typedef {{ floor: string, label: string, initials?: string, color?: string }} PinSetting */
 /** @typedef {{ url: string, label: string, initials?: string, color?: string }} TabSetting */
 /** @typedef {{ home?: string, order: string[], hidden: string[], pins: PinSetting[], tabs: TabSetting[], marks: Record<string, { initials?: string, color?: string, label?: string }> }} Settings */
-/** A browser tab as Tower.app lists it (`/lib/browser-tab.js`). @typedef {{ id: string, url: string, title: string, loading: boolean, claim?: string }} WebTab */
+/** A browser tab as Tower.app lists it (`/lib/browser-tab.js`); `icon`, its page's icon, where the app gives one. @typedef {{ id: string, url: string, title: string, loading: boolean, claim?: string, icon?: string }} WebTab */
 /**
  * A browser tab's mark: the tab it shows, if open; a pinned one's key (`claim`) and URL, by which it is opened afresh.
  * @typedef {{ id?: string, claim?: string, url: string, tab?: WebTab }} WebTarget
@@ -37,7 +37,7 @@ import { panelsCss } from '/lib/view.js'
  * and where it comes from.
  * @typedef {{ floor: string, floorName: string, n: number, kind: ReturnType<typeof shelfKind>, source: string, entry: ShelfEntry }} PinTarget
  */
-/** @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget, web?: WebTarget }} Mark */
+/** @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget, web?: WebTarget, icon?: string }} Mark */
 
 /** The extension's id: its settings' key in the config. */
 const ID = 'dock'
@@ -130,6 +130,21 @@ export const hostOf = (url) => {
   }
 }
 
+/**
+ * A tab's icon: the one the app gives, else its site's `/favicon.ico`, which most sites serve; none for a page that
+ * isn't http(s). The mark shows its initials when the icon doesn't load.
+ * @param {string} url @param {WebTab} [tab]
+ */
+export const iconOf = (url, tab) => {
+  if (tab?.icon) return tab.icon
+  try {
+    const u = new URL(url)
+    return /^https?:$/.test(u.protocol) ? `${u.origin}/favicon.ico` : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** A host's own name, less its subdomain and its suffix: `news.ycombinator.com` → `ycombinator`. @param {string} host */
 export const siteName = (host) => {
   const parts = host.split('.')
@@ -148,6 +163,7 @@ export const tabMarksOf = (pinned, tabs) => {
     ...pinned.map((p) => ({
       name: `~${encodeURIComponent(p.url)}`, label: p.label, initials: p.initials ?? initialsOf(p.label), color: p.color ?? colorOf(hostOf(p.url) || p.url),
       available: true, why: '', web: { claim: tabKey(p.url), url: p.url, tab: tabs.find((t) => t.claim === tabKey(p.url)) },
+      icon: iconOf(p.url, tabs.find((t) => t.claim === tabKey(p.url))),
     })),
     ...tabs
       .filter((t) => !t.claim || (t.claim.startsWith('dock:') && !keys.has(t.claim)))
@@ -155,7 +171,7 @@ export const tabMarksOf = (pinned, tabs) => {
         const site = hostOf(t.url)
         return {
           name: `~${t.id}`, label: tabLabel(t), initials: site ? initialsOf(siteName(site)) : '··', color: site ? colorOf(site) : 'var(--deco)',
-          available: true, why: '', web: { id: t.id, url: t.url, tab: t },
+          available: true, why: '', web: { id: t.id, url: t.url, tab: t }, icon: iconOf(t.url, t),
         }
       }),
   ]
@@ -588,6 +604,9 @@ const drop = (name) => {
   open.delete(name)
 }
 
+/** The icons that didn't load, by URL. @type {Set<string>} */
+const iconFailed = new Set()
+
 /** A mark's group on the rail: the renderers, the pins and the tabs, each past a divider. @param {Mark} m */
 const groupOf = (m) => (m.web ? 'web' : m.name.startsWith('@') ? 'pin' : 'renderer')
 
@@ -599,7 +618,17 @@ const draw = () => {
       const alive = m.web ? Boolean(m.web.tab) : open.has(m.name)
       b.className = ['mark', alive && 'alive', m.name.startsWith('@') && 'pin', m.web && 'web', m.web?.tab?.loading && 'loading', m.pin?.kind === 'link' && 'link', freshOf(m.name) && 'fresh'].filter(Boolean).join(' ')
       b.dataset.name = m.name
-      b.textContent = m.initials
+      if (m.icon && !iconFailed.has(m.icon)) {
+        const img = Object.assign(document.createElement('img'), { src: m.icon, alt: '', decoding: 'async', referrerPolicy: 'no-referrer' })
+        // An icon that doesn't load is not asked for again: the mark shows its initials from then on.
+        img.addEventListener('error', () => {
+          iconFailed.add(/** @type {string} */ (m.icon))
+          img.replaceWith(m.initials)
+          b.classList.remove('icon')
+        }, { once: true })
+        b.classList.add('icon')
+        b.append(img)
+      } else b.textContent = m.initials
       b.style.setProperty('--hue', m.color)
       b.style.setProperty('--on-hue', 'oklch(0.22 0.03 0)')
       // aria-disabled, not disabled: a disabled button hears no pointer, and its tooltip says why it can't open.

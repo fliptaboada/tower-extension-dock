@@ -114,8 +114,9 @@ the stage the tab shown, its toolbar (back, forward, reload, the address) above 
   ⌘T and ⌘2 in the app do too, and a tab the tower asks the app to show comes into view the same way.
 - Click a tab's mark, or press its ⌃ chord, to show it. The renderer shown before stays open behind it, so going back
   finds it as you left it: a tab holds none of the connections the frames compete for.
-- A mark's initials come from the site (`news.ycombinator.com` → Yc) and its colour from the host; its tooltip says
-  the tab's address. A dot beside it means its tab is open, and its outline pulses while the page loads.
+- A mark shows its site's icon, the site's `/favicon.ico` loaded by the dock on a white plate (most icons are drawn
+  for a light tab strip), and the initials from the site's name (`news.ycombinator.com` → Yc) where there is none. Its
+  outline's colour comes from the host, and its tooltip says the tab's address. A dot beside it means its tab is open, and its outline pulses while the page loads.
 - Close a tab with the × at the end of its toolbar, or a middle click on its mark. The stage goes back to the renderer
   left open behind it.
 - **Pin** a tab with the pin in its toolbar, or by ticking it under "Browser tabs" in the **+** menu: its address and
@@ -168,6 +169,9 @@ Tabs a worker's showing holds (the tower's `tower/link` view) are drawn there, n
   its window's main frame, which is the dock. The tower page's own web strip, and a worker's `tower/link` tab, don't
   work there; open a tab from the dock's **+** instead. The fix is the dock relaying those requests, offset by its
   frame's place, as it relays for shelf pages; it isn't done yet.
+- A tab's icon is its site's `/favicon.ico`, asked for by the dock's page, not the tab: a site that serves its icon
+  only from a `<link rel="icon">` elsewhere, or only to a logged-in session, shows initials. The app doesn't list a
+  page's own icon yet; when it does (`icon` on a tab), the dock draws that instead.
 - The rail's tooltip is drawn by the dock, so where it reaches over a tab's page the page hides it. A tooltip is
   short-lived and drawn beside the rail, where the toolbar mostly is; the dock doesn't take a picture of the page for
   each one.

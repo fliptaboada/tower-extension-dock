@@ -278,3 +278,6 @@ body { display: grid; grid-template-columns: 56px minmax(0, 1fr); background: va
 /* The frame left open behind a tab is out of layout, not only unseen: a renderer's own browser box inside it then
    measures nothing, and takes its tab off the page rather than laying it over the dock's. */
 .stage:has(.web.on) iframe { display: none; }
+/* A tab's icon, its site's, in its mark's middle, on a white plate: most icons are drawn for a browser's light tab
+   strip, and a dark one (GitHub's) would vanish on the dark rail. The mark's outline stays the site's colour. */
+.mark.web.icon img { width: 20px; height: 20px; padding: 2px; box-sizing: border-box; border-radius: 4px; background: #fff; object-fit: contain; }
