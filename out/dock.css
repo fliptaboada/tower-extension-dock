@@ -275,3 +275,6 @@ body { display: grid; grid-template-columns: 56px minmax(0, 1fr); background: va
 .stage .web [data-web-pin][aria-pressed='true'] { color: var(--accent); }
 #web-acts { margin-bottom: var(--sp-s); padding-bottom: var(--sp-xs); border-bottom: 1px solid var(--line); }
 #web-acts[hidden] { display: none; }
+/* The frame left open behind a tab is out of layout, not only unseen: a renderer's own browser box inside it then
+   measures nothing, and takes its tab off the page rather than laying it over the dock's. */
+.stage:has(.web.on) iframe { display: none; }
