@@ -15,7 +15,7 @@ It is an extension of [the tower](https://github.com/RegiByte/the-tower), versio
 Clone it anywhere outside the tower's checkout, at its latest release:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/fliptaboada/tower-extension-dock.git
+git clone --branch v0.2.0 https://github.com/fliptaboada/tower-extension-dock.git
 ```
 
 Then add it to the tower's config (`~/.tower/config.json`) by the clone's absolute path, and make it the page `/`

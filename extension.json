@@ -1,6 +1,6 @@
 {
   "id": "dock",
-  "version": "0.1",
+  "version": "0.2",
   "title": "Dock",
   "description": "One rail of every renderer beside a stage that holds them, with shelf pages pinned below and, in Tower.app, its browser tabs: click a mark or press ⌃1…⌃9 to show one.",
   "requires": { "tower": "2.13" },
