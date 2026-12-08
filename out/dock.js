@@ -385,14 +385,16 @@ const show = (name, inner) => {
   if (m.pin?.kind === 'link') return void (saw(name), window.open(/** @type {{ link: string }} */ (m.pin.entry).link, '_blank', 'noopener'), draw())
   unmountTab()
   if (m.pin) saw(name)
+  const reopened = !open.has(name)
   const f = frameOf(m)
   if (m.pin) inner = undefined
-  else inner ??= left.get(name)
+  else if (reopened) inner ??= left.get(name)
   if (inner !== undefined && inner !== f.inner) {
     f.inner = inner
     f.frame.src = `${f.base}#${inner}`
   }
   current = name
+  lastRead = hashIn(f)
   for (const [n, o] of open) o.frame.classList.toggle('on', n === name)
   for (const n of [...open.keys()]) if (n !== name) close(n)
   f.frame.focus()
@@ -400,6 +402,35 @@ const show = (name, inner) => {
   if (location.hash !== address) history.replaceState(null, '', address)
   draw()
 }
+
+/** A renderer's frame's own hash, as its page last set it; undefined where the frame can't be read. @param {{ frame: HTMLIFrameElement }} f */
+const hashIn = (f) => {
+  try { return /** @type {Window} */ (f.frame.contentWindow).location.hash.slice(1) } catch { return undefined }
+}
+
+/** The shown renderer's hash as `follow` last read it, so only a move of the renderer's own is followed. @type {string | undefined} */
+let lastRead
+
+/**
+ * The dock's address kept on the shown renderer's own hash. A renderer moves within its frame by `replaceState` (the
+ * lobby selecting a worker), which tells the dock nothing, so the dock reads the frame's hash itself, often and as the
+ * page goes: a reload then lands where the renderer was, not where the dock last moved it. Only a change since the
+ * last read is followed, so a move the dock has asked of the frame and the frame hasn't made yet isn't undone. Never a
+ * pinned page's, whose address is its mark alone, nor a tab's.
+ */
+const follow = () => {
+  const m = marks.find((x) => x.name === current)
+  const f = open.get(current)
+  if (!m || m.pin || m.web || !f) return
+  const now = hashIn(f)
+  if (now === undefined || now === lastRead) return
+  lastRead = now
+  f.inner = now
+  const address = `#${current}${now ? `/${now}` : ''}`
+  if (location.hash !== address) history.replaceState(null, '', address)
+}
+setInterval(follow, 500)
+addEventListener('pagehide', follow)
 
 // ── The browser's tabs ───────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -67,8 +67,8 @@ edged by a hairline; the stage is flush, so each renderer draws its own window i
 
 - The gear below it shows the config's path and opens it in your editor or in Finder, as the tower
   page's sidebar does (the `edit` and `reveal` verbs).
-- The address is `#<renderer>`, or `#<renderer>/<its own hash>` once the dock moved it there, so a reload lands on
-  the same renderer.
+- The address is `#<renderer>`, or `#<renderer>/<its own hash>`, kept on the hash of the renderer shown as it moves
+  (a worker selected in it), so a reload lands on the same renderer, where it was.
 - A renderer moves within its own frame, as it does opened alone: the palette or a link to a worker in the tower
   page opens it there.
 
