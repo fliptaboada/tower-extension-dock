@@ -62,15 +62,16 @@ the tower's origin isn't `tower.framed`. So the dock draws that rail itself and 
   (`--rail-w: 0`), put in as soon as its document begins, so the second rail never shows. The hidden rail stays in the
   page: it keeps each entry's place in the host, and draws the counts the dock reads.
 - **Its entries, first on the dock's rail.** Floors and each rail view, as the host lists them (its layout's `order` and
-  `hidden` for `board.rail`, the config's and yours included), each with its icon and its count. The host is the home
+  `hidden` for `board.rail`, the config's and yours included), each with its icon, Floors with its count. The host is the home
   renderer when it hosts the rail (the Lobby, the tower page), else the one the tower picks (`railHost`); its own mark
   leaves the rail, since Floors stands for it, and it still opens at `#<host>`.
 - **Clicking one** shows the host at the place that entry was left, else where it opens: Floors the skyline, Messages its
   home. The one open is marked as the host's own rail marks it, from the host's address.
 - **Clicking the one open again** shows or hides the host's sidebar, as the tower's rail does (its `reselect`): the
   sidebar toggle that lived in the hidden rail's foot. The sidebar's own hide button and the `sidebar` key still work.
-- **Counts.** While the host is shown, each count is the one its rail draws, in its colour (the Lobby's Floors count
-  takes the tone of what waits); while another renderer is shown, the count the board gives (Floors' `tower/waiting`).
+- **Floors' count.** While the host is shown, the one its rail draws, in its colour (the Lobby's takes the tone of what
+  waits); while another renderer is shown, the one the board gives (`tower/waiting`). A rail view carries none: Messages
+  tells its count only to its host while mounted, so on the dock it would come and go.
 - **Icons.** A renderer with an icon of its own (renderer.json's `icon`, since 2.115: The Week, Tower 3D, the Lobby)
   shows it in place of its initials, and its `title` names it. `marks` still sets initials or a colour over either.
 - **Listed as the tower lists.** A renderer left out of the tower's lists (`listed: false`, as the doc renderer) or made
@@ -187,8 +188,6 @@ layout, so its own box takes its tab off rather than laying it over the dock's.
 
 ## Known edges
 
-- A count a rail view tells only its host (Messages' unread, which its view says while mounted, not from the board) shows
-  while the host is shown; with another renderer shown, only the board's counts (Floors') do.
 - A renderer that draws `<tower-rail>` and puts something of its own in the rail's foot loses it with the rail. The
   tower page and the Lobby put only the sidebar toggle there, which the entry pressed again stands for.
 

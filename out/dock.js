@@ -875,7 +875,8 @@ const draw = () => {
         b.classList.add('glyphed')
         b.innerHTML = m.glyph
       } else b.textContent = m.initials
-      const tally = m.place && tallyOf(m.place)
+      // Floors alone carries a count: a rail view's (Messages') is told only to its host while mounted, so it would come and go.
+      const tally = m.place?.t === 'floors' ? tallyOf(m.place) : undefined
       if (tally?.text) {
         const t = Object.assign(document.createElement('b'), { className: `tally${tally.tone === 'unseen' ? ' loud' : ''}`, textContent: tally.text })
         if (tally.color) t.style.setProperty('--tally', tally.color)
@@ -946,7 +947,7 @@ const tipOn = (name) => {
 
 /** What a rail entry's tooltip says under its name: what it holds, its tally's words, and what pressing it again does. @returns {[string, string][]} */
 const placeLines = (/** @type {RailEntry} */ e) => {
-  const tally = tallyOf(e)
+  const tally = e.t === 'floors' ? tallyOf(e) : undefined
   const again = e.id === placeOpen() ? [['pressed again, shows or hides the sidebar', '']] : []
   return /** @type {[string, string][]} */ ([...(e.hint ? [[e.hint, '']] : []), ...(tally?.tip ? [[tally.tip, '']] : []), ...again])
 }
