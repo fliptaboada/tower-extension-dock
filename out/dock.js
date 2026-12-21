@@ -2,6 +2,11 @@
 // its own at the tower's origin, as it runs opened alone. For now only the one shown runs: the others' frames close
 // (`close`), each renderer's hash kept so it opens again where it was.
 //
+// Above the renderers, the tower's own rail (`board.rail`, `/lib/layout.js`), as the renderer that hosts it would draw
+// it: Floors, then each view that asks for the rail (Messages), each with its tally, each opening the host (the home
+// renderer, when it hosts the rail) at the place it was left. The host's own rail, `<tower-rail>` in its frame, is
+// hidden there, so one rail shows; it still keeps each entry's place, which the dock reads.
+//
 // Below the renderers, the pins: shelf entries the settings name by floor and label. A page is framed as the tower
 // page's shelf view frames it, at an opaque origin with the relay; markdown opens in the renderer that hosts views; a
 // link opens a tab. Each pinned file is followed (`tower.versions`), and a pin whose file changed since the viewer last
@@ -14,13 +19,15 @@
 // a pin's is `#@<floor>:<label>`; a tab's `#~<its id>`, a pinned tab's `#~<its URL, escaped>`.
 //
 // Pure functions first, over plain data; the frames, the rail and the listeners after them.
-import { hashOf } from '/lib/layout.js'
-import { settingsOf } from '/lib/board.js'
+import { declaredLayout, glyphHtml, hashOf, layoutKey, layoutOf, locationOf, railCurrent, railEntries, railHome, railHost, railPlacesKey, rendererGlyphOf, usableConfigLayout, viewGlyphOf } from '/lib/layout.js'
+import { boardSubject, settingsOf } from '/lib/board.js'
 import { rendererUrl, shelfKind, shelfPage, shelfSource } from '/lib/cards.js'
 import { brokenExtensions, extensionsListHtml, extensionsSummary } from '/lib/extensions-panel.js'
-import { panelsCss } from '/lib/view.js'
+import { ICON, panelsCss } from '/lib/view.js'
 
-/** @typedef {{ name: string, available: boolean, root: string, entry: string, from?: string, kit?: string[] }} Renderer */
+/** @typedef {{ name: string, available: boolean, root: string, entry: string, from?: string, kit?: string[], title?: string, icon?: string, listed?: boolean, madeFor?: string }} Renderer */
+/** An entry of the tower's rail (`RailEntry` of `/lib/layout.js`). @typedef {{ t: string, id: string, label: string, hint: string, view?: any, tally?: any, renderer?: Renderer }} RailEntry */
+/** A tally as a view's `tab` says it (`TabWords`), and the colour the host's rail draws it in, read from its frame. @typedef {{ text?: string, tone?: string, tip?: string, color?: string, ink?: string }} Tally */
 /** @typedef {Parameters<typeof hashOf>[0]} Location */
 /** @typedef {{ floor: string, label: string, initials?: string, color?: string }} PinSetting */
 /** @typedef {{ url: string, label: string, initials?: string, color?: string }} TabSetting */
@@ -37,7 +44,12 @@ import { panelsCss } from '/lib/view.js'
  * and where it comes from.
  * @typedef {{ floor: string, floorName: string, n: number, kind: ReturnType<typeof shelfKind>, source: string, entry: ShelfEntry }} PinTarget
  */
-/** @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget, web?: WebTarget, icon?: string }} Mark */
+/**
+ * A mark on the rail. `glyph`, an icon's html drawn in place of its initials (a renderer's, or a rail entry's); `place`,
+ * an entry of the tower's rail, which opens the host at its place; `offRail`, a renderer the rail doesn't draw (the
+ * host, which Floors stands for) though the dock frames it.
+ * @typedef {{ name: string, label: string, initials: string, color: string, available: boolean, why: string, pin?: PinTarget, web?: WebTarget, icon?: string, glyph?: string, place?: RailEntry, offRail?: boolean }} Mark
+ */
 
 /** The extension's id: its settings' key in the config. */
 const ID = 'dock'
@@ -46,13 +58,15 @@ const ID = 'dock'
 const CORE_LABELS = /** @type {Record<string, string>} */ ({ page: 'Tower page', week: 'The Week', tower3d: 'Tower 3D' })
 
 /**
- * What a renderer is called on the rail: the setting, else the extension's title it came from (with the renderer's own
- * part of a `<cap>.<name>`), else the core's word for it, else its name.
+ * What a renderer is called on the rail: the setting, else its own title (renderer.json's, since 2.115), else the
+ * extension's title it came from (with the renderer's own part of a `<cap>.<name>`), else the core's word for it, else
+ * its name.
  * @param {Renderer} r @param {Settings} settings @param {Record<string, string>} titles the extensions' titles, by capability
  */
 export const labelOf = (r, settings, titles) => {
   const set = settings.marks[r.name]?.label
   if (set) return set
+  if (r.title) return r.title
   const title = r.from ? titles[r.from] : undefined
   if (title) return r.name === r.from ? title : `${title} · ${r.name.slice(/** @type {string} */ (r.from).length + 1)}`
   return CORE_LABELS[r.name] ?? r.name
@@ -78,11 +92,15 @@ export const initialsOf = (name) => {
 export const colorOf = (name) => `oklch(0.74 0.11 ${hashText(name) % 360})`
 
 /**
- * The rail's marks: the renderers the tower serves less the dock itself and the hidden, the ordered first.
- * @param {Renderer[]} renderers @param {string} self @param {Settings} settings @param {Record<string, string>} titles @returns {Mark[]}
+ * The rail's marks: the renderers the tower serves less the dock itself and the hidden, the ordered first. A renderer
+ * left out of the lists (`listed: false`, as the doc renderer) or made for a phone is left off, as the tower's rail
+ * leaves it, unless `order` names it. Each draws its icon (renderer.json's, since 2.115) unless `marks` gives it
+ * initials. The rail's host, `offRail`, is kept for its frame but not drawn: Floors stands for it.
+ * @param {Renderer[]} renderers @param {string} self @param {Settings} settings @param {Record<string, string>} titles @param {string} [host] @returns {Mark[]}
  */
-export const marksOf = (renderers, self, settings, titles) => {
-  const shown = renderers.filter((r) => r.name !== self && !settings.hidden.includes(r.name))
+export const marksOf = (renderers, self, settings, titles, host) => {
+  const listed = (/** @type {Renderer} */ r) => settings.order.includes(r.name) || (r.listed !== false && r.madeFor === undefined)
+  const shown = renderers.filter((r) => r.name !== self && !settings.hidden.includes(r.name) && listed(r))
   const rank = (/** @type {Renderer} */ r) => (settings.order.includes(r.name) ? settings.order.indexOf(r.name) : settings.order.length)
   return shown
     .map((r, i) => ({ r, i }))
@@ -94,7 +112,46 @@ export const marksOf = (renderers, self, settings, titles) => {
       color: settings.marks[r.name]?.color ?? colorOf(r.name),
       available: r.available,
       why: r.available ? '' : `not built: ${r.root}/${r.entry} doesn't exist`,
+      ...(!settings.marks[r.name]?.initials && rendererGlyphOf(r) ? { glyph: glyphHtml(/** @type {any} */ (rendererGlyphOf(r))) } : {}),
+      ...(r.name === host ? { offRail: true } : {}),
     }))
+}
+
+/** A rail entry's mark's name: `:` and its id, which no renderer's name, pin (`@`) or tab (`~`) starts with. @param {string} id */
+export const placeName = (id) => `:${id}`
+
+/**
+ * The tower's rail's own entries, Floors and the views that ask for the rail, as marks: each its icon (the tower for
+ * Floors, the view's own) unless `marks` gives it initials, keyed by the entry's id (`floors`, `comms/side`). Floors
+ * takes the host's colour, as it stands for the host. The renderers the entries list are the dock's own marks.
+ * @param {RailEntry[]} entries @param {Settings} settings @param {string} host
+ * @returns {Mark[]}
+ */
+export const placeMarksOf = (entries, settings, host) =>
+  entries.filter((e) => e.t !== 'renderer').map((e) => {
+    const set = settings.marks[e.id] ?? {}
+    const glyph = e.t === 'floors' ? ICON.tower : e.view && viewGlyphOf(e.view) ? glyphHtml(/** @type {any} */ (viewGlyphOf(e.view))) : ICON.page
+    return {
+      name: placeName(e.id), label: set.label ?? e.label, initials: set.initials ?? initialsOf(e.label),
+      color: set.color ?? (e.t === 'floors' ? settings.marks[host]?.color ?? colorOf(host) : colorOf(e.id)),
+      available: true, why: '', place: e, ...(set.initials ? {} : { glyph }),
+    }
+  })
+
+/**
+ * The tallies the host's own rail draws in its frame, by entry id: what each surface the host mounted told it, which
+ * the board alone doesn't say, and the colour it is drawn in (the Lobby's Floors count takes the tone of what waits).
+ * @param {Document} doc @returns {Map<string, Tally>}
+ */
+export const talliesIn = (doc) => {
+  const told = new Map()
+  for (const a of doc.querySelectorAll('tower-rail [data-rail-entry]')) {
+    const b = a.querySelector('.rail-tally')
+    if (!b) continue
+    const style = getComputedStyle(b)
+    told.set(/** @type {HTMLElement} */ (a).dataset.railEntry, { text: b.textContent ?? '', tone: b.classList.contains('loud') ? 'unseen' : '', tip: '', color: style.backgroundColor, ink: style.color })
+  }
+  return told
 }
 
 /** A pin's name on the rail and in the address: its floor and its label, the label escaped so it holds no `/`. */
@@ -264,9 +321,54 @@ const native = /** @type {any} */ (globalThis).webkit?.messageHandlers?.towerBro
 const browserLib = native ? await import('/lib/browser-tab.js') : undefined
 /** The browser's tabs as the app last listed them. @type {WebTab[]} */
 let webTabs = native ? await native.postMessage({ t: 'tabs' }).catch(() => []) : []
-/** The rail's marks: the renderers, then the pins, then the browser's tabs. */
-const railOf = () => [...marksOf(served.renderers, self, settings, titles), ...pinMarksOf(settings.pins, floors), ...(native ? tabMarksOf(settings.tabs, webTabs) : [])]
+/** The latest board, for the tower's rail's entries and their tallies. @type {any} */
+let board
+/** The viewer's layout of the rail's host and each entry's place kept there, as `tower.store` has them. */
+let hostLayout = /** @type {any} */ (undefined)
+/** @type {Record<string, string>} */
+let places = {}
+
+/**
+ * The renderer that hosts the tower's rail for the dock: the home one when it declares `board.rail`, else as the
+ * tower picks (`railHost`). Its rail entries open in its frame, and its own mark is off the rail.
+ * @returns {Renderer | undefined}
+ */
+const railHostOf = () => {
+  const home = settings.home ?? (served.default !== self ? served.default : 'page')
+  return railHost(/** @type {any} */ (served), home)
+}
+/** The tower's rail's entries in the host, as the host's own rail lists them, with its layout and the viewer's. @returns {RailEntry[]} */
+const entriesOf = () => {
+  const h = railHostOf()
+  if (!h || !board) return []
+  const layout = layoutOf(declaredLayout(board, /** @type {any} */ (h).layout ?? {}), usableConfigLayout(/** @type {any} */ (h)), hostLayout)
+  return /** @type {RailEntry[]} */ (railEntries(board, /** @type {any} */ (served.renderers), /** @type {any} */ (h), layout))
+}
+/** The host's layout and places read again from `tower.store`: all of them, or the one `key` names. @param {string} [key] */
+const readHost = async (key) => {
+  const h = railHostOf()?.name
+  if (!h) return false
+  let changed = false
+  if (key === undefined || key === layoutKey(h)) (hostLayout = await tower.store.get(layoutKey(h))), (changed = true)
+  if (key === undefined || key === railPlacesKey(h)) (places = (await tower.store.get(railPlacesKey(h))) ?? {}), (changed = true)
+  return changed
+}
+
+/** The rail's marks: the tower's rail's entries, the renderers, then the pins, then the browser's tabs. */
+const railOf = () => {
+  const h = railHostOf()?.name
+  const renderers = marksOf(served.renderers, self, settings, titles, h)
+  const hostShown = renderers.some((m) => m.name === h && m.available)
+  return [
+    ...(h && hostShown ? placeMarksOf(entriesOf(), settings, h) : []),
+    ...renderers,
+    ...pinMarksOf(settings.pins, floors),
+    ...(native ? tabMarksOf(settings.tabs, webTabs) : []),
+  ]
+}
 let marks = railOf()
+/** The marks drawn on the rail, in order: the ones ⌃1…⌃9 count. */
+const drawn = () => marks.filter((m) => !m.offRail)
 
 /**
  * Each mark opened, by name: its frame, the URL it loaded at, its hash as the dock last set it (a renderer's), and the
@@ -347,6 +449,11 @@ const frameOf = (m) => {
     frame.setAttribute('allow', 'clipboard-write')
     made = { frame, base: rendererUrl(m.name), inner: '' }
     frame.src = made.base
+    dressSoon(frame)
+    frame.addEventListener('load', () => {
+      dress(frame)
+      frame.contentWindow?.addEventListener('hashchange', follow)
+    })
   } else if (t.kind === 'url') {
     const url = /** @type {{ url: string }} */ (t.entry).url
     frame.setAttribute('allow', 'clipboard-read; clipboard-write')
@@ -361,6 +468,33 @@ const frameOf = (m) => {
   }
   open.set(m.name, made)
   return made
+}
+
+/**
+ * A renderer framed here draws no rail of its own: the tower's rail is the dock's. `tower.framed` is true only across
+ * origins, so a renderer in the dock (same origin, on purpose) draws `<tower-rail>` beside its sidebar, a second rail.
+ * The dock hides it and gives its column back (`--rail-w`); it stays in the page, keeping each entry's place in the
+ * host and drawing the tallies the dock reads (`talliesIn`). Its foot's sidebar toggle is the dock's entry pressed again.
+ */
+const DRESS = 'tower-rail { display: none !important; } body { --rail-w: 0px !important; }'
+/** @param {HTMLIFrameElement} frame */
+const dress = (frame) => {
+  let doc
+  try { doc = frame.contentDocument } catch { return }
+  if (!doc?.documentElement || doc.URL === 'about:blank' || doc.getElementById('dock-dress')) return
+  const style = Object.assign(doc.createElement('style'), { id: 'dock-dress', textContent: DRESS })
+  ;(doc.head ?? doc.documentElement).append(style)
+}
+/** Dressed as soon as its document begins, before it draws, so the second rail never shows for a moment. @param {HTMLIFrameElement} frame */
+const dressSoon = (frame) => {
+  let tries = 0
+  const step = () => {
+    dress(frame)
+    let done = false
+    try { done = Boolean(frame.contentDocument?.getElementById('dock-dress')) } catch { done = true }
+    if (!done && frame.isConnected && ++tries < 600) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 
 /** A pinned page loaded again in place, its file having changed while it is open. @param {Mark} m */
@@ -380,6 +514,7 @@ const reload = (m) => {
  */
 const show = (name, inner) => {
   const m = /** @type {Mark} */ (marks.find((x) => x.name === name))
+  if (m.place) return showPlace(m)
   if (m.web) return showTab(m)
   if (m.pin?.kind === 'md') return void (saw(name), shelfView(m.pin.floor, m.pin.n))
   if (m.pin?.kind === 'link') return void (saw(name), window.open(/** @type {{ link: string }} */ (m.pin.entry).link, '_blank', 'noopener'), draw())
@@ -389,9 +524,10 @@ const show = (name, inner) => {
   const f = frameOf(m)
   if (m.pin) inner = undefined
   else if (reopened) inner ??= left.get(name)
-  if (inner !== undefined && inner !== f.inner) {
+  if (inner !== undefined && inner !== (reopened ? f.inner : hashIn(f) ?? f.inner)) {
     f.inner = inner
     f.frame.src = `${f.base}#${inner}`
+    dressSoon(f.frame)
   }
   current = name
   lastRead = hashIn(f)
@@ -401,6 +537,40 @@ const show = (name, inner) => {
   const address = `#${name}${f.inner ? `/${f.inner}` : ''}`
   if (location.hash !== address) history.replaceState(null, '', address)
   draw()
+}
+
+/**
+ * A rail entry shown: the host at the place the entry was left, else where it opens (`railHome`), as the host's own
+ * rail opens it. Pressed while it is the one open, it is pressed again: the host's rail says so (`reselect`), and the
+ * tower page and the Lobby show or hide their sidebar.
+ * @param {Mark} m
+ */
+const showPlace = (m) => {
+  const h = railHostOf()?.name
+  const e = /** @type {RailEntry} */ (m.place)
+  if (!h) return
+  if (current === h && placeOpen() === e.id) return reselect(e.id)
+  const hash = places[e.id] ?? railHome(/** @type {any} */ (e))
+  show(h, hash.replace(/^#/, ''))
+}
+
+/** The rail entry open in the host while it is shown: the one its location names, as its own rail marks it. */
+const placeOpen = () => {
+  const h = railHostOf()?.name
+  const f = h && current === h ? open.get(h) : undefined
+  if (!f || !board) return undefined
+  const hash = hashIn(f)
+  if (hash === undefined) return undefined
+  return railCurrent(/** @type {any} */ (entriesOf()), locationOf(`#${hash}`, board))
+}
+
+/** The host's rail told its entry `id` was pressed again. @param {string} id */
+const reselect = (id) => {
+  const f = open.get(/** @type {string} */ (railHostOf()?.name))
+  try {
+    const win = /** @type {any} */ (f?.frame.contentWindow)
+    win?.document.querySelector('tower-rail')?.dispatchEvent(new win.CustomEvent('reselect', { detail: { id }, bubbles: true }))
+  } catch {}
 }
 
 /** A renderer's frame's own hash, as its page last set it; undefined where the frame can't be read. @param {{ frame: HTMLIFrameElement }} f */
@@ -422,12 +592,52 @@ const follow = () => {
   const m = marks.find((x) => x.name === current)
   const f = open.get(current)
   if (!m || m.pin || m.web || !f) return
+  readTold(f)
   const now = hashIn(f)
   if (now === undefined || now === lastRead) return
   lastRead = now
   f.inner = now
   const address = `#${current}${now ? `/${now}` : ''}`
   if (location.hash !== address) history.replaceState(null, '', address)
+  if (marks.some((x) => x.place)) draw()
+}
+
+/** The tallies the host's rail drew in its frame, while it is open: drawn over the board's (`tallyOf`). @type {Map<string, Tally>} */
+let told = new Map()
+/** Reads the host's rail's tallies from its frame, the one shown, and draws them where they changed. @param {{ frame: HTMLIFrameElement }} f */
+const readTold = (f) => {
+  if (current !== railHostOf()?.name) return
+  let now
+  try { now = talliesIn(/** @type {Document} */ (f.frame.contentDocument)) } catch { return }
+  if (JSON.stringify([...now]) === JSON.stringify([...told])) return
+  told = now
+  draw()
+}
+
+/** Each tally view's module, once imported, by the view's id: `null` while it arrives, `'broken'` once it failed. @type {Map<string, any>} */
+const tallyModules = new Map()
+/**
+ * An entry's tally: what the host's rail drew while the host is open, else its tally view's `tab` on the board, as the
+ * tower's rail reads it. A view that fails is left without one.
+ * @param {RailEntry} e @returns {Tally | undefined}
+ */
+const tallyOf = (e) => {
+  const h = railHostOf()?.name
+  if (current === h && open.has(/** @type {string} */ (h))) return told.get(e.id)
+  const view = e.tally
+  if (!view?.module || !view.tab || !board) return undefined
+  const mod = tallyModules.get(view.id)
+  if (mod === undefined) {
+    tallyModules.set(view.id, null)
+    import(`/x/${view.cap}/${view.module}`).then((x) => (tallyModules.set(view.id, x), draw()), () => tallyModules.set(view.id, 'broken'))
+    return undefined
+  }
+  if (!mod || mod === 'broken') return undefined
+  try {
+    return mod[view.tab](board, boardSubject(board))
+  } catch {
+    return undefined
+  }
 }
 setInterval(follow, 500)
 addEventListener('pagehide', follow)
@@ -639,11 +849,13 @@ const drop = (name) => {
 const iconFailed = new Set()
 
 /** A mark's group on the rail: the renderers, the pins and the tabs, each past a divider. @param {Mark} m */
-const groupOf = (m) => (m.web ? 'web' : m.name.startsWith('@') ? 'pin' : 'renderer')
+const groupOf = (m) => (m.web ? 'web' : m.place ? 'place' : m.name.startsWith('@') ? 'pin' : 'renderer')
 
 const draw = () => {
+  const list = drawn()
+  const placeOn = placeOpen()
   marksEl.replaceChildren(
-    ...marks.flatMap((m, i) => {
+    ...list.flatMap((m, i) => {
       const b = document.createElement('button')
       b.type = 'button'
       const alive = m.web ? Boolean(m.web.tab) : open.has(m.name)
@@ -659,15 +871,25 @@ const draw = () => {
         }, { once: true })
         b.classList.add('icon')
         b.append(img)
+      } else if (m.glyph) {
+        b.classList.add('glyphed')
+        b.innerHTML = m.glyph
       } else b.textContent = m.initials
+      const tally = m.place && tallyOf(m.place)
+      if (tally?.text) {
+        const t = Object.assign(document.createElement('b'), { className: `tally${tally.tone === 'unseen' ? ' loud' : ''}`, textContent: tally.text })
+        if (tally.color) t.style.setProperty('--tally', tally.color)
+        if (tally.ink) t.style.setProperty('--on-tally', tally.ink)
+        b.append(t)
+      }
       b.style.setProperty('--hue', m.color)
       b.style.setProperty('--on-hue', 'oklch(0.22 0.03 0)')
       // aria-disabled, not disabled: a disabled button hears no pointer, and its tooltip says why it can't open.
       if (!m.available) b.setAttribute('aria-disabled', 'true')
       b.setAttribute('aria-label', m.label)
       if (i < 9 && m.available) b.setAttribute('aria-keyshortcuts', `Control+${i + 1}`)
-      if (m.name === current) b.setAttribute('aria-current', 'page')
-      if (i === 0 || groupOf(marks[i - 1]) === groupOf(m)) return [b]
+      if (m.place ? m.place.id === placeOn : m.name === current) b.setAttribute('aria-current', 'page')
+      if (i === 0 || groupOf(list[i - 1]) === groupOf(m)) return [b]
       const divider = document.createElement('div')
       divider.className = 'divider'
       divider.setAttribute('role', 'separator')
@@ -713,12 +935,20 @@ const tipAt = (/** @type {HTMLElement} */ el, /** @type {string} */ label, /** @
 
 /** The tooltip on a renderer's mark. @param {string} name */
 const tipOn = (name) => {
-  const i = marks.findIndex((m) => m.name === name)
+  const list = drawn()
+  const i = list.findIndex((m) => m.name === name)
   const b = /** @type {HTMLElement | null} */ (marksEl.querySelector(`button[data-name="${CSS.escape(name)}"]`))
   if (i < 0 || !b) return tipOff()
-  const m = marks[i]
+  const m = list[i]
   tipFor = name
-  tipAt(b, m.label, { ...(m.available ? (i < 9 ? { kbd: `⌃${i + 1}` } : {}) : { why: m.why }), lines: m.pin ? pinLines(m.name, m.pin) : m.web ? tabLines(m.web) : [] })
+  tipAt(b, m.label, { ...(m.available ? (i < 9 ? { kbd: `⌃${i + 1}` } : {}) : { why: m.why }), lines: m.pin ? pinLines(m.name, m.pin) : m.web ? tabLines(m.web) : m.place ? placeLines(m.place) : [] })
+}
+
+/** What a rail entry's tooltip says under its name: what it holds, its tally's words, and what pressing it again does. @returns {[string, string][]} */
+const placeLines = (/** @type {RailEntry} */ e) => {
+  const tally = tallyOf(e)
+  const again = e.id === placeOpen() ? [['pressed again, shows or hides the sidebar', '']] : []
+  return /** @type {[string, string][]} */ ([...(e.hint ? [[e.hint, '']] : []), ...(tally?.tip ? [[tally.tip, '']] : []), ...again])
 }
 
 /** What a tab's tooltip says under its name: where it is, and whether it is pinned. @returns {[string, string][]} */
@@ -1097,7 +1327,7 @@ rail.addEventListener('auxclick', (e) => {
 
 /** ⌃1…⌃9 show the rail's renderers, pressed in the dock or forwarded by the frame holding focus. */
 const chord = (/** @type {string} */ key, /** @type {string[]} */ mods) => {
-  const m = marks[Number(key) - 1]
+  const m = drawn()[Number(key) - 1]
   if (mods.length !== 1 || mods[0] !== 'Ctrl' || !m?.available) return false
   show(m.name)
   return true
@@ -1128,7 +1358,20 @@ let heard = ''
 /** @type {(v?: unknown) => void} */
 let settled = () => {}
 const firstBoard = new Promise((resolve) => (settled = resolve))
-tower.subscribe((board) => {
+/** The rail's entries and their tallies as last drawn, so a board that changes neither leaves the rail alone. */
+let railKey = ''
+tower.subscribe((next) => {
+  const was = board
+  board = next
+  if (was && heard) {
+    const now = JSON.stringify(marks.filter((m) => m.place).map((m) => tallyOf(/** @type {RailEntry} */ (m.place))))
+    if (now !== railKey) (railKey = now), draw()
+  }
+  onBoard(next)
+})
+tower.store.on((key) => void readHost(key).then((changed) => changed && heard && rerail()))
+/** @param {any} board */
+function onBoard(board) {
   extensions = board.extensions
   markExtensions()
   if (!ext.pop.hidden) paintExtensions()
@@ -1140,7 +1383,8 @@ tower.subscribe((board) => {
   }
   const now = /** @type {Settings} */ ({ ...DEFAULTS, .../** @type {object} */ (settingsOf(board, ID) ?? {}) })
   const shelves = board.floors.map((f) => [f.id, f.name, (f.shelf ?? []).map((e) => [e.label, shelfKind(e), shelfSource(e)])])
-  const key = JSON.stringify([now, board.extensions.map((x) => [x.id, x.state, x.title]), shelves])
+  const entries = railEntriesKey()
+  const key = JSON.stringify([now, board.extensions.map((x) => [x.id, x.state, x.title]), shelves, entries])
   if (key === heard) return
   const first = heard === ''
   heard = key
@@ -1149,7 +1393,16 @@ tower.subscribe((board) => {
   titles = Object.fromEntries(board.extensions.map((x) => [x.provides, x.title]))
   if (first) return settled()
   void tower.get('renderers').then((r) => ((served = r), rerail()))
-})
+}
+
+/** What the tower's rail lists, by id and words: a view that asks for the rail, or leaves it, draws the rail again. */
+function railEntriesKey() {
+  try {
+    return entriesOf().map((e) => [e.id, e.label, e.hint, e.view?.words?.icon])
+  } catch {
+    return []
+  }
+}
 
 // The app tells the dock of every change to its tabs; `show` brings a tab into view (a new one, ⌘T, a tab the tower
 // asked to show). `ready` takes every tab off the page, as one loaded afresh holds none in a box yet.
@@ -1166,6 +1419,7 @@ if (native) {
 }
 
 await firstBoard
+await readHost()
 marks = railOf()
 watchPins()
 const start = addressOf(location.hash)
