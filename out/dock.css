@@ -148,7 +148,7 @@ body { display: grid; grid-template-columns: 56px minmax(0, 1fr); background: va
 .rail { display: flex; flex-direction: column; align-items: center; padding: var(--sp-m) 0; min-height: 0;
   background: var(--rail); box-shadow: inset -1px 0 0 var(--rail-edge); }
 .rail .marks { display: flex; flex-direction: column; align-items: center; gap: var(--sp-s); min-height: 0; overflow-y: auto; scrollbar-width: none;
-  padding: 0 12px; margin: 0 -12px; }
+  padding: 6px 12px 0; margin: -6px -12px 0; }
 /* The foot: the rail's tools, below every mark. */
 .rail .foot { margin-top: auto; padding-top: var(--sp-s); display: flex; flex-direction: column; align-items: center; gap: var(--sp-s); }
 .tool { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); color: var(--muted);
@@ -281,3 +281,17 @@ body { display: grid; grid-template-columns: 56px minmax(0, 1fr); background: va
 /* A tab's icon, its site's, in its mark's middle, on a white plate: most icons are drawn for a browser's light tab
    strip, and a dark one (GitHub's) would vanish on the dark rail. The mark's outline stays the site's colour. */
 .mark.web.icon img { width: 20px; height: 20px; padding: 2px; box-sizing: border-box; border-radius: 4px; background: #fff; object-fit: contain; }
+
+/* The tower's rail's entries (Floors, Messages) and a renderer with an icon of its own: the icon in place of initials,
+   drawn in the mark's ink as the tower's rail draws it in its own. */
+.mark.glyphed .icon { width: 18px; height: 18px; }
+.mark.glyphed .glyph { display: inline-block; background: currentColor; mask: var(--glyph) center / contain no-repeat; }
+/* An entry's tally, as the tower's rail draws it: a pill on the mark's corner, ringed in the rail's ground. The host's
+   own colour for it where its rail gives one (the Lobby's Floors count takes the tone of what waits), else loud while
+   something is unseen. */
+.mark .tally { position: absolute; top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 99px; background: var(--tally, var(--panel-2)); color: var(--on-tally, var(--ink)); box-shadow: 0 0 0 2px var(--rail);
+  font: 700 10px/16px var(--ui); text-align: center; letter-spacing: 0; }
+.mark .tally.loud { background: var(--tally, var(--needs)); color: var(--on-tally, var(--on-needs)); }
+/* A line under the name wraps within the tooltip's width, as a rail entry's hint is a sentence. */
+.tip small { white-space: normal; }

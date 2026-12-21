@@ -1,9 +1,9 @@
 # Dock
 
-One rail of every renderer the tower serves, beside a stage that holds them, with shelf pages pinned below and, in
-Tower.app, its browser tabs below those.
+One rail of every renderer the tower serves, beside a stage that holds them, with the tower's own rail entries
+(Floors, Messages) above them, shelf pages pinned below and, in Tower.app, its browser tabs below those.
 
-It is an extension of [the tower](https://github.com/RegiByte/the-tower), version 2.13 or later. The tower's
+It is an extension of [the tower](https://github.com/RegiByte/the-tower), version 2.116 or later. The tower's
 [guide to extending it](https://github.com/RegiByte/the-tower/blob/main/docs/extending.md) explains the terms below.
 
 | Light | Dark |
@@ -51,9 +51,37 @@ dock's page. Shelf pages, which the tower page frames itself, stay at an opaque 
 It uses the Lobby renderer's tokens. The rail is its own chrome, a step deeper than any renderer's background and
 edged by a hairline; the stage is flush, so each renderer draws its own window inside it.
 
+## The tower's rail
+
+Since its 2.114 page, the tower draws a rail of its own, `<tower-rail>`: Floors, then each view that asks for the rail
+(`board.rail`, such as Messages), then every renderer listed. A renderer that hosts it (the tower page, the Lobby)
+draws it beside its sidebar, and inside the dock it would draw it too, as a second rail beside the dock's: a frame at
+the tower's origin isn't `tower.framed`. So the dock draws that rail itself and hides the framed one.
+
+- **One rail.** Every renderer the dock frames gets a style that hides its `<tower-rail>` and gives its column back
+  (`--rail-w: 0`), put in as soon as its document begins, so the second rail never shows. The hidden rail stays in the
+  page: it keeps each entry's place in the host, and draws the counts the dock reads.
+- **Its entries, first on the dock's rail.** Floors and each rail view, as the host lists them (its layout's `order` and
+  `hidden` for `board.rail`, the config's and yours included), each with its icon, Floors with its count. The host is the home
+  renderer when it hosts the rail (the Lobby, the tower page), else the one the tower picks (`railHost`); its own mark
+  leaves the rail, since Floors stands for it, and it still opens at `#<host>`.
+- **Clicking one** shows the host at the place that entry was left, else where it opens: Floors the skyline, Messages its
+  home. The one open is marked as the host's own rail marks it, from the host's address.
+- **Clicking the one open again** shows or hides the host's sidebar, as the tower's rail does (its `reselect`): the
+  sidebar toggle that lived in the hidden rail's foot. The sidebar's own hide button and the `sidebar` key still work.
+- **Floors' count.** While the host is shown, the one its rail draws, in its colour (the Lobby's takes the tone of what
+  waits); while another renderer is shown, the one the board gives (`tower/waiting`). A rail view carries none: Messages
+  tells its count only to its host while mounted, so on the dock it would come and go.
+- **Icons.** A renderer with an icon of its own (renderer.json's `icon`, since 2.115: The Week, Tower 3D, the Lobby)
+  shows it in place of its initials, and its `title` names it. `marks` still sets initials or a colour over either.
+- **Listed as the tower lists.** A renderer left out of the tower's lists (`listed: false`, as the doc renderer) or made
+  for a phone is left off the rail, unless `order` names it. The dock itself is `listed: false`, so the tower page's and
+  the Lobby's rails don't offer it, and a renderer framed in the dock can't frame a second dock. `/` and `/r/dock/`
+  open it as before.
+
 ## Use it
 
-- Click a mark, or press ⌃1…⌃9, to show a renderer. Hovering or focusing a mark shows its name and chord at once.
+- Click a mark, or press ⌃1…⌃9, to show a renderer or a rail entry (⌃1 is Floors). Hovering or focusing a mark shows its name and chord at once.
   A pill on the window's edge marks the one shown.
 - The **+** at the foot of the rail pins a shelf page (see [Pins](#pins)). In Tower.app it also opens a new browser
   tab, and pins or unpins one (see [Browser tabs](#browser-tabs)).
@@ -142,11 +170,11 @@ layout, so its own box takes its tab off rather than laying it over the dock's.
 | Key | What it does |
 |---|---|
 | `home` | The renderer the dock opens on when its address names none. Unset: the config's `renderer` unless that is the dock, else `page`. |
-| `order` | Renderers drawn first, in this order; the rest follow in the tower's order. |
-| `hidden` | Renderers left off the rail. |
+| `order` | Renderers drawn first, in this order; the rest follow in the tower's order. A renderer named here is drawn even when the tower leaves it out of its lists. The rail entries above them follow the host's layout of `board.rail`. |
+| `hidden` | Renderers left off the rail. A rail entry is hidden in the host's layout of `board.rail` (its Layout settings). |
 | `pins` | Shelf entries pinned below the renderers, in this order: `floor` (its id) and `label`, with `initials` and `color` over the ones drawn from the label. The **+** writes it. |
 | `tabs` | Tower.app's browser tabs pinned below the pins, in this order: `url` (http or https) and `label`, its name on the rail, with `initials` and `color` over the ones drawn from the label. The **+** and a tab's pin write it. |
-| `marks` | By renderer name: `initials` (one to three characters) and `color` (any CSS colour), over the ones drawn from its name; `label`, the name its tooltip shows, over the title of the extension it came from (the core's three are Tower page, The Week and Tower 3D). |
+| `marks` | By renderer name, or by rail entry id (`floors`, `comms/side`): `initials` (one to three characters), drawn in place of its icon, and `color` (any CSS colour), over the ones drawn from its name; `label`, the name its tooltip shows, over its own title or the title of the extension it came from (the core's three are Tower page, The Week and Tower 3D). Floors takes the host's colour unless given its own. |
 
 ```json
 { "extensions": { "dock": { "path": "…", "settings": {
@@ -159,6 +187,9 @@ layout, so its own box takes its tab off rather than laying it over the dock's.
 ```
 
 ## Known edges
+
+- A renderer that draws `<tower-rail>` and puts something of its own in the rail's foot loses it with the rail. The
+  tower page and the Lobby put only the sidebar toggle there, which the entry pressed again stands for.
 
 - A renderer in the dock doesn't know it is framed (`tower.framed` is false), so it acts as it does opened alone: a
   link to another renderer, or Tower 3D's shelf entries, open a new tab rather than showing in the dock. Pick the
