@@ -295,3 +295,7 @@ body { display: grid; grid-template-columns: 56px minmax(0, 1fr); background: va
 .mark .tally.loud { background: var(--tally, var(--needs)); color: var(--on-tally, var(--on-needs)); }
 /* A line under the name wraps within the tooltip's width, as a rail entry's hint is a sentence. */
 .tip small { white-space: normal; }
+
+/* The sidebar's toggle: the one the shown renderer kept at the foot of its own rail, which the dock hides. */
+.tool[hidden] { display: none; }
+.tool[aria-pressed='true'] { color: var(--ink); }

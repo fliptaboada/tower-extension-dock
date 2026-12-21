@@ -67,8 +67,11 @@ the tower's origin isn't `tower.framed`. So the dock draws that rail itself and 
   leaves the rail, since Floors stands for it, and it still opens at `#<host>`.
 - **Clicking one** shows the host at the place that entry was left, else where it opens: Floors the skyline, Messages its
   home. The one open is marked as the host's own rail marks it, from the host's address.
-- **Clicking the one open again** shows or hides the host's sidebar, as the tower's rail does (its `reselect`): the
-  sidebar toggle that lived in the hidden rail's foot. The sidebar's own hide button and the `sidebar` key still work.
+- **The sidebar's toggle** that lived in the hidden rail's foot is at the foot of the dock's rail, above the **+**,
+  while the renderer shown has one: it presses that toggle, and is lit while the sidebar is out. Under 900px of the
+  page's own width (a window under about 960px beside the dock's rail) the page hides its sidebar and opens it as a
+  drawer, closed again as anything opens there: this brings it back. Clicking the rail entry already open does the same,
+  as the tower's rail does (its `reselect`).
 - **Floors' count.** While the host is shown, the one its rail draws, in its colour (the Lobby's takes the tone of what
   waits); while another renderer is shown, the one the board gives (`tower/waiting`). A rail view carries none: Messages
   tells its count only to its host while mounted, so on the dock it would come and go.

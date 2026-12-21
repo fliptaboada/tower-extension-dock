@@ -534,6 +534,7 @@ const show = (name, inner) => {
   for (const [n, o] of open) o.frame.classList.toggle('on', n === name)
   for (const n of [...open.keys()]) if (n !== name) close(n)
   f.frame.focus()
+  paintSide()
   const address = `#${name}${f.inner ? `/${f.inner}` : ''}`
   if (location.hash !== address) history.replaceState(null, '', address)
   draw()
@@ -670,6 +671,7 @@ const showTab = (m) => {
     dressBar()
   }
   webEl.classList.add('on')
+  sideBtn.hidden = true
   for (const o of open.values()) o.frame.classList.remove('on')
   current = m.name
   const address = `#${m.name}`
@@ -1033,6 +1035,39 @@ addEventListener('pointerdown', (e) => {
   for (const t of tools) if (!t.pop.contains(at) && !t.btn.contains(at)) toolClose(t, false)
 })
 addEventListener('blur', () => popClose(false))
+
+// The sidebar's toggle. The tower page and the Lobby keep theirs at the foot of their rail, which the dock hides in
+// their frame (`dress`): this one presses it, so the sidebar can always be brought back, hidden by a press or, on a
+// window under 900px beside the dock's rail, by the page itself (a drawer there, closed as anything opens). It shows
+// while the renderer shown has one, pressed while its sidebar is out.
+const sideBtn = /** @type {HTMLButtonElement} */ (document.getElementById('side-btn'))
+sideBtn.innerHTML = ICON.sidebar
+/** The shown renderer's own toggle and page, while it has one. */
+const sideOf = () => {
+  const f = open.get(current)
+  try {
+    const doc = f?.frame.contentDocument
+    const toggle = /** @type {HTMLElement | null | undefined} */ (doc?.querySelector('tower-rail [data-toggle-side]'))
+    return toggle && doc ? { toggle, doc } : undefined
+  } catch {
+    return undefined
+  }
+}
+/** The toggle shown or not, pressed or not, as the shown renderer stands. */
+const paintSide = () => {
+  const side = sideOf()
+  sideBtn.hidden = !side
+  if (!side) return
+  const body = side.doc.body
+  const narrow = side.doc.defaultView?.matchMedia('(max-width: 900px)').matches
+  const out = narrow ? body.classList.contains('drawer') : !body.classList.contains('collapsed')
+  if (sideBtn.getAttribute('aria-pressed') !== String(out)) sideBtn.setAttribute('aria-pressed', String(out))
+}
+sideBtn.addEventListener('click', () => {
+  sideOf()?.toggle.click()
+  paintSide()
+})
+setInterval(paintSide, 500)
 
 // The config, as the tower page keeps its path at the foot of its sidebar: the path, and the same two acts on it, in the
 // user's editor and in Finder (`edit`, `reveal`).
