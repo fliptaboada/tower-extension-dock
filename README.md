@@ -15,7 +15,7 @@ It is an extension of [the tower](https://github.com/RegiByte/the-tower), versio
 Clone it anywhere outside the tower's checkout, at its latest release:
 
 ```sh
-git clone --branch v0.4.0 https://github.com/fliptaboada/tower-extension-dock.git
+git clone --branch v0.5.0 https://github.com/fliptaboada/tower-extension-dock.git
 ```
 
 Then add it to the tower's config (`~/.tower/config.json`) by the clone's absolute path, and make it the page `/`
@@ -72,8 +72,9 @@ the tower's origin isn't `tower.framed`. So the dock draws that rail itself and 
   page's own width (a window under about 960px beside the dock's rail) the page hides its sidebar and opens it as a
   drawer, closed again as anything opens there: this brings it back. Clicking the rail entry already open does the same,
   as the tower's rail does (its `reselect`).
-- **Floors' count.** While the host is shown, the one its rail draws, in its colour (the Lobby's takes the tone of what
-  waits); while another renderer is shown, the one the board gives (`tower/waiting`). A rail view carries none: Messages
+- **Floors' count.** Who waits on you, as the Waiting on you section counts them: the board's (`tower/waiting`), less
+  the waits you dismissed, which the board alone still counts. While the host is shown it takes the colour its rail
+  draws (the Lobby's takes the tone of what waits). A rail view carries none: Messages
   tells its count only to its host while mounted, so on the dock it would come and go.
 - **Icons.** A renderer with an icon of its own (renderer.json's `icon`, since 2.115: The Week, Tower 3D, the Lobby)
   shows it in place of its initials, and its `title` names it. `marks` still sets initials or a colour over either.

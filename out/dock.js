@@ -24,6 +24,7 @@ import { boardSubject, settingsOf } from '/lib/board.js'
 import { rendererUrl, shelfKind, shelfPage, shelfSource } from '/lib/cards.js'
 import { brokenExtensions, extensionsListHtml, extensionsSummary } from '/lib/extensions-panel.js'
 import { ICON, panelsCss } from '/lib/view.js'
+import { DISMISSED_KEY } from '/lib/viewer.js'
 
 /** @typedef {{ name: string, available: boolean, root: string, entry: string, from?: string, kit?: string[], title?: string, icon?: string, listed?: boolean, madeFor?: string }} Renderer */
 /** An entry of the tower's rail (`RailEntry` of `/lib/layout.js`). @typedef {{ t: string, id: string, label: string, hint: string, view?: any, tally?: any, renderer?: Renderer }} RailEntry */
@@ -153,6 +154,15 @@ export const talliesIn = (doc) => {
   }
   return told
 }
+
+/**
+ * The board as one viewer heeds it: the waits and asks they dismissed (`DISMISSED_KEY`) left out, as the tower's
+ * Waiting on you section lists them. A tally view's `tab` reads the board alone, so given the whole board it counts
+ * what the viewer dismissed too, and Floors' count would differ from the section's.
+ * @param {any} board @param {ReadonlySet<string>} dismissed
+ */
+export const heededBoard = (board, dismissed) =>
+  dismissed.size ? { ...board, waiting: board.waiting?.filter((/** @type {any} */ w) => !dismissed.has(w.key)), asks: board.asks?.filter((/** @type {any} */ a) => !dismissed.has(a.key)) } : board
 
 /** A pin's name on the rail and in the address: its floor and its label, the label escaped so it holds no `/`. */
 export const pinName = (/** @type {string} */ floor, /** @type {string} */ label) => `@${floor}:${encodeURIComponent(label)}`
@@ -323,6 +333,8 @@ const browserLib = native ? await import('/lib/browser-tab.js') : undefined
 let webTabs = native ? await native.postMessage({ t: 'tabs' }).catch(() => []) : []
 /** The latest board, for the tower's rail's entries and their tallies. @type {any} */
 let board
+/** The waits and asks the viewer dismissed, as `tower.store` keeps them for every renderer of theirs. @type {ReadonlySet<string>} */
+let dismissed = new Set(/** @type {string[] | null} */ (await tower.store.get(DISMISSED_KEY)) ?? [])
 /** The viewer's layout of the rail's host and each entry's place kept there, as `tower.store` has them. */
 let hostLayout = /** @type {any} */ (undefined)
 /** @type {Record<string, string>} */
@@ -618,13 +630,22 @@ const readTold = (f) => {
 /** Each tally view's module, once imported, by the view's id: `null` while it arrives, `'broken'` once it failed. @type {Map<string, any>} */
 const tallyModules = new Map()
 /**
- * An entry's tally: what the host's rail drew while the host is open, else its tally view's `tab` on the board, as the
- * tower's rail reads it. A view that fails is left without one.
+ * An entry's tally. Floors' is always its tally view's `tab` on the board less what the viewer dismissed
+ * (`heededBoard`), the count the Waiting on you section shows: the host's rail draws the board's whole count, the
+ * dismissed waits in it, so only its colour is taken from there while the host is open. Another entry's is what the
+ * host's rail drew while the host is open, else its view's `tab`. A view that fails is left without one.
  * @param {RailEntry} e @returns {Tally | undefined}
  */
 const tallyOf = (e) => {
   const h = railHostOf()?.name
-  if (current === h && open.has(/** @type {string} */ (h))) return told.get(e.id)
+  const hostOpen = current === h && open.has(/** @type {string} */ (h))
+  if (e.t !== 'floors') return hostOpen ? told.get(e.id) : boardTallyOf(e)
+  const counted = boardTallyOf(e)
+  const drawn = hostOpen ? told.get(e.id) : undefined
+  return counted && drawn ? { ...counted, color: drawn.color, ink: drawn.ink } : counted
+}
+/** An entry's tally from its tally view's `tab`, on the board as the viewer heeds it. @param {RailEntry} e @returns {Tally | undefined} */
+const boardTallyOf = (e) => {
   const view = e.tally
   if (!view?.module || !view.tab || !board) return undefined
   const mod = tallyModules.get(view.id)
@@ -635,7 +656,8 @@ const tallyOf = (e) => {
   }
   if (!mod || mod === 'broken') return undefined
   try {
-    return mod[view.tab](board, boardSubject(board))
+    const heeded = heededBoard(board, dismissed)
+    return mod[view.tab](heeded, boardSubject(heeded))
   } catch {
     return undefined
   }
@@ -1406,6 +1428,14 @@ tower.subscribe((next) => {
   onBoard(next)
 })
 tower.store.on((key) => void readHost(key).then((changed) => changed && heard && rerail()))
+// A wait dismissed, in any renderer of the viewer's, leaves Floors' count as it leaves the Waiting on you section.
+tower.store.on((key) => {
+  if (key !== DISMISSED_KEY) return
+  void tower.store.get(DISMISSED_KEY).then((/** @type {string[] | null} */ keys) => {
+    dismissed = new Set(keys ?? [])
+    if (heard) draw()
+  })
+})
 /** @param {any} board */
 function onBoard(board) {
   extensions = board.extensions
